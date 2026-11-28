@@ -1,0 +1,2636 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>小一島嶼探險隊｜中文・數學 240題 3D RPG 溫習大冒險</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --bg-deep: #091526;
+      --bg-panel: #10233f;
+      --bg-card: #173156;
+      --bg-card-hover: #1f406e;
+      --accent-gold: #fbbf24;
+      --accent-amber: #f59e0b;
+      --accent-sky: #38bdf8;
+      --accent-mint: #34d399;
+      --accent-coral: #fb7185;
+      --accent-purple: #a78bfa;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border-soft: rgba(148, 163, 184, 0.22);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+    }
+
+    /* 主畫面上下分屏架構 */
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 上半部：3D 海域畫布 */
+    #map-section {
+      position: relative;
+      flex: 0 0 46%;
+      min-height: 250px;
+      background: radial-gradient(circle at 50% 35%, #163863 0%, #091526 85%);
+      overflow: hidden;
+      border-bottom: 2px solid rgba(251, 191, 36, 0.35);
+    }
+
+    #three-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* 3D 頂部浮動 HUD */
+    .top-hud {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+      gap: 8px;
+    }
+
+    .hud-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(9, 21, 38, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .hud-btn {
+      pointer-events: auto;
+      background: rgba(16, 35, 63, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: transform 0.15s, background 0.15s;
+    }
+
+    .hud-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* 神秘寶箱提示氣泡 */
+    #chest-banner {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 7px 16px;
+      border-radius: 999px;
+      box-shadow: 0 4px 18px rgba(245, 158, 11, 0.55);
+      border: 2px solid #fef3c7;
+      cursor: pointer;
+      z-index: 12;
+      display: none;
+      animation: pulseBounce 1.6s infinite;
+      white-space: nowrap;
+    }
+
+    @keyframes pulseBounce {
+      0%, 100% { transform: translateX(-50%) translateY(0); }
+      50% { transform: translateX(-50%) translateY(-4px); }
+    }
+
+    /* 3D 島嶼懸浮標籤 */
+    #island-labels {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 5;
+    }
+
+    .island-tag {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: rgba(9, 21, 38, 0.82);
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      border-radius: 12px;
+      padding: 3px 9px;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform 0.15s, border-color 0.2s;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+    }
+
+    .island-tag.active {
+      border-color: var(--accent-gold);
+      background: rgba(30, 58, 95, 0.95);
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+    }
+
+    /* 下半部：冒險儀表板 */
+    #dashboard-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* 玩家資料列 */
+    .player-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: rgba(9, 21, 38, 0.55);
+      border-bottom: 1px solid var(--border-soft);
+      gap: 10px;
+    }
+
+    .player-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .avatar-badge {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      border: 2px solid var(--accent-gold);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      flex-shrink: 0;
+      position: relative;
+      cursor: pointer;
+    }
+
+    .avatar-gear-mini {
+      position: absolute;
+      bottom: -4px;
+      right: -4px;
+      font-size: 14px;
+      background: #0f172a;
+      border-radius: 50%;
+      padding: 1px 3px;
+      border: 1px solid var(--accent-gold);
+    }
+
+    .player-meta {
+      min-width: 0;
+    }
+
+    .player-name {
+      font-size: 15px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .class-chip {
+      font-size: 11px;
+      background: rgba(56, 189, 248, 0.2);
+      color: #7dd3fc;
+      padding: 1px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .player-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .player-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .collection-btn {
+      background: var(--bg-card);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      color: #fef3c7;
+      border-radius: 12px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .collection-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* 科目島嶼分頁標籤 */
+    .island-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 8px 12px;
+      overflow-x: auto;
+      background: rgba(15, 31, 56, 0.8);
+      border-bottom: 1px solid var(--border-soft);
+      scrollbar-width: none;
+    }
+    .island-tabs::-webkit-scrollbar { display: none; }
+
+    .tab-btn {
+      flex: 0 0 auto;
+      padding: 7px 13px;
+      border-radius: 12px;
+      border: 1.5px solid transparent;
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.18s;
+    }
+
+    .tab-btn.active {
+      background: linear-gradient(135deg, #1d4ed8, #0284c7);
+      color: #fff;
+      border-color: var(--accent-gold);
+      box-shadow: 0 3px 10px rgba(2, 132, 199, 0.4);
+    }
+
+    .tab-badge {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.3);
+    }
+
+    /* 關卡列表區 */
+    .levels-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+      gap: 10px;
+      align-content: start;
+    }
+
+    .level-card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-soft);
+      border-radius: 16px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      transition: transform 0.15s, border-color 0.2s;
+    }
+
+    .level-card.cleared {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: linear-gradient(145deg, #173156, #133b49);
+    }
+
+    .level-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .level-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--accent-gold);
+      color: #0f172a;
+      font-weight: 900;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .level-card.cleared .level-num {
+      background: var(--accent-mint);
+    }
+
+    .level-title-wrap {
+      flex: 1;
+    }
+
+    .level-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .level-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .level-stamp-tag {
+      font-size: 11px;
+      background: rgba(251, 191, 36, 0.14);
+      color: #fde68a;
+      border: 1px solid rgba(251, 191, 36, 0.3);
+      padding: 3px 7px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+
+    .level-footer {
+      display: flex;
+      gap: 8px;
+    }
+
+    .play-btn {
+      flex: 1;
+      border: none;
+      border-radius: 11px;
+      padding: 9px 10px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: transform 0.12s, filter 0.15s;
+    }
+
+    .play-btn:active {
+      transform: scale(0.97);
+    }
+
+    .play-btn.quick {
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      color: #fff;
+    }
+
+    .play-btn.full {
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      color: #0f172a;
+    }
+
+    .play-btn.locked {
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--text-muted);
+      cursor: default;
+    }
+
+    /* 通用全螢幕彈窗 / 遮罩 */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 12, 24, 0.86);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 14px;
+    }
+
+    .modal-overlay.open {
+      display: flex;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 560px;
+      max-height: 92vh;
+      background: #112542;
+      border: 2px solid rgba(251, 191, 36, 0.45);
+      border-radius: 22px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      animation: popIn 0.22s ease-out;
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.93); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .modal-header {
+      padding: 14px 18px;
+      background: rgba(9, 21, 38, 0.65);
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-title {
+      font-size: 17px;
+      font-weight: 900;
+      color: var(--accent-gold);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .close-btn {
+      background: rgba(255, 255, 255, 0.1);
+      border: none;
+      color: #fff;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .modal-footer {
+      padding: 12px 18px;
+      background: rgba(9, 21, 38, 0.55);
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* 兩步建立冒險者樣式 */
+    .step-indicator {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .step-pill {
+      flex: 1;
+      text-align: center;
+      padding: 6px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 800;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-muted);
+    }
+
+    .step-pill.active {
+      background: var(--accent-gold);
+      color: #0f172a;
+    }
+
+    .syllabus-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .syllabus-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 10px;
+      font-size: 12px;
+    }
+
+    .syllabus-item.ready {
+      border-color: var(--accent-mint);
+    }
+
+    .role-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .role-card {
+      background: var(--bg-card);
+      border: 2px solid transparent;
+      border-radius: 14px;
+      padding: 12px 6px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .role-card.selected {
+      border-color: var(--accent-gold);
+      background: #1e3f6e;
+      box-shadow: 0 0 15px rgba(251, 191, 36, 0.35);
+    }
+
+    .role-emoji {
+      font-size: 36px;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .form-group {
+      flex: 1;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      font-weight: 700;
+    }
+
+    .form-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1.5px solid rgba(56, 189, 248, 0.4);
+      background: #0b192e;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    /* 冒險錦囊（入關前引導） */
+    .guide-mascot-box {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1.5px solid rgba(56, 189, 248, 0.38);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .mascot-icon {
+      font-size: 40px;
+      flex-shrink: 0;
+    }
+
+    .tip-list {
+      margin: 8px 0 0 0;
+      padding-left: 18px;
+      line-height: 1.65;
+      font-size: 14px;
+      color: #e2e8f0;
+    }
+
+    .stamp-preview-box {
+      background: rgba(251, 191, 36, 0.12);
+      border: 1.5px dashed rgba(251, 191, 36, 0.5);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* 答題介面 */
+    .quiz-progress-bar {
+      height: 8px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .quiz-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #38bdf8, #34d399);
+      transition: width 0.25s;
+    }
+
+    .question-box {
+      background: #0d1e36;
+      border: 1.5px solid rgba(255, 255, 255, 0.15);
+      border-radius: 16px;
+      padding: 16px;
+      font-size: 19px;
+      font-weight: 800;
+      line-height: 1.55;
+      margin-bottom: 14px;
+      color: #fff;
+    }
+
+    .options-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 460px) {
+      .options-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .option-btn {
+      background: var(--bg-card);
+      border: 2px solid rgba(148, 163, 184, 0.3);
+      border-radius: 14px;
+      padding: 13px 14px;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 800;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: all 0.15s;
+    }
+
+    .option-btn:hover:not(:disabled) {
+      border-color: var(--accent-sky);
+      background: var(--bg-card-hover);
+    }
+
+    .option-btn.correct {
+      background: rgba(16, 185, 129, 0.28);
+      border-color: #34d399;
+      color: #a7f3d0;
+    }
+
+    .option-btn.wrong {
+      background: rgba(244, 63, 94, 0.25);
+      border-color: #fb7185;
+      color: #fecdd3;
+    }
+
+    .opt-letter {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    /* 三段式漸進提示面板 */
+    .hint-area {
+      margin-top: 14px;
+      background: rgba(251, 191, 36, 0.1);
+      border: 1.5px solid rgba(251, 191, 36, 0.35);
+      border-radius: 14px;
+      padding: 11px 13px;
+    }
+
+    .hint-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hint-btn {
+      background: linear-gradient(135deg, #fbbf24, #f59e0b);
+      color: #0f172a;
+      border: none;
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 12px;
+      font-weight: 900;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .hint-btn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .hint-steps {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .hint-step-item {
+      font-size: 13px;
+      background: rgba(9, 21, 38, 0.65);
+      padding: 7px 10px;
+      border-radius: 9px;
+      border-left: 3px solid var(--accent-gold);
+      color: #fef3c7;
+      line-height: 1.45;
+    }
+
+    /* 郵票與裝備收集冊網格 */
+    .collect-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .collect-card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 12px 8px;
+      text-align: center;
+      opacity: 0.45;
+      filter: grayscale(0.8);
+    }
+
+    .collect-card.unlocked {
+      opacity: 1;
+      filter: none;
+      border-color: var(--accent-gold);
+      background: linear-gradient(160deg, #1b3b68, #142c4e);
+    }
+
+    .collect-card.equipped {
+      box-shadow: 0 0 14px rgba(52, 211, 153, 0.6);
+      border-color: var(--accent-mint);
+    }
+
+    .primary-btn {
+      background: linear-gradient(135deg, #fbbf24, #f59e0b);
+      color: #0f172a;
+      border: none;
+      border-radius: 12px;
+      padding: 11px 20px;
+      font-size: 15px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    .secondary-btn {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      padding: 11px 16px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <!-- 上半部：3D 跳格群島海域 -->
+  <section id="map-section">
+    <canvas id="three-canvas"></canvas>
+    <div id="island-labels"></div>
+
+    <div class="top-hud">
+      <div class="hud-pill">
+        <span>🗼 寶島燈塔總探索度：</span>
+        <span id="total-progress-text" style="color: var(--accent-gold);">0%</span>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="hud-btn" id="btn-reset-cam" title="重置視角">🧭 置中</button>
+        <button class="hud-btn" id="btn-sound" title="開關音效">🔊 音效</button>
+      </div>
+    </div>
+
+    <div id="chest-banner">🎁 海面發現神秘寶箱！點擊開啟獎勵</div>
+  </section>
+
+  <!-- 下半部：冒險者儀表板 -->
+  <section id="dashboard-section">
+    <div class="player-bar">
+      <div class="player-info">
+        <div class="avatar-badge" id="player-avatar-btn" title="點擊更改隊員資料">
+          <span id="player-role-icon">🏴‍☠️</span>
+          <span class="avatar-gear-mini" id="player-gear-icon">🧭</span>
+        </div>
+        <div class="player-meta">
+          <div class="player-name">
+            <span id="player-name-text">小探險家</span>
+            <span class="class-chip" id="player-class-text">1B</span>
+          </div>
+          <div class="player-sub">
+            ⭐ 星星：<strong id="star-count" style="color:var(--accent-gold);">0</strong> ｜ 📮 郵票：<strong id="stamp-count" style="color:var(--accent-mint);">0/24</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="player-actions">
+        <button class="collection-btn" id="btn-open-stamps">📮 郵票冊</button>
+        <button class="collection-btn" id="btn-open-gear">🎒 裝備櫃</button>
+      </div>
+    </div>
+
+    <!-- 六大科目島嶼分頁 -->
+    <div class="island-tabs" id="island-tabs"></div>
+
+    <!-- 關卡列表 -->
+    <div class="levels-container" id="levels-container"></div>
+  </section>
+</div>
+
+<!-- 兩步建立冒險者彈窗 -->
+<div class="modal-overlay" id="setup-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">🏝️ 小一島嶼探險隊｜冒險者報到</div>
+    </div>
+    <div class="modal-body">
+      <div class="step-indicator">
+        <div class="step-pill active" id="step-pill-1">第一步：認識 1下 課程群島</div>
+        <div class="step-pill" id="step-pill-2">第二步：領取隊員名牌與角色</div>
+      </div>
+
+      <!-- 步驟一 -->
+      <div id="setup-step-1">
+        <p style="font-size:13px; color:#cbd5e1; margin:0 0 8px 0; line-height:1.5;">
+          歡迎登陸<strong>聖公會主風小學・小一下學期</strong>學習群島！目前<strong>「中文島（120題）」</strong>與<strong>「數學島（120題）」</strong>共 240 題已全面開放：
+        </p>
+        <div class="syllabus-grid">
+          <div class="syllabus-item ready">
+            <div style="font-weight:800; color:#fb7185;">🏮 中文島（已開放 120題）</div>
+            <div style="color:#94a3b8; margin-top:3px;">現代中國語文 1下1/1下2<br>量詞配詞・反義詞・部首・標點句式</div>
+          </div>
+          <div class="syllabus-item ready">
+            <div style="font-weight:800; color:#38bdf8;">🔢 數學島（已開放 120題）</div>
+            <div style="color:#94a3b8; margin-top:3px;">現代小學數學 1下A/1下B<br>100以內數・兩位數加減・貨幣・鐘面長度</div>
+          </div>
+          <div class="syllabus-item">
+            <div style="font-weight:800; color:#fbbf24;">🔤 英文島（預告模組）</div>
+            <div style="color:#94a3b8; margin-top:3px;">Longman Elect 1B<br>Animals・Body・Prepositions・Can/Can't</div>
+          </div>
+          <div class="syllabus-item">
+            <div style="font-weight:800; color:#34d399;">🏡 人文島（預告模組）</div>
+            <div style="color:#94a3b8; margin-top:3px;">今日人文 1下《我愛我家》<br>親屬稱謂・家務自理・家居安全・社區</div>
+          </div>
+          <div class="syllabus-item">
+            <div style="font-weight:800; color:#a78bfa;">🔬 科學島（預告模組）</div>
+            <div style="color:#94a3b8; margin-top:3px;">科學新領域 1下<br>五官感覺・物料特性・浮與沉・四季天氣</div>
+          </div>
+          <div class="syllabus-item">
+            <div style="font-weight:800; color:#f472b6;">🎵 音韻島（預告模組）</div>
+            <div style="color:#94a3b8; margin-top:3px;">說好普通話 1下 ＋ 朗文音樂 1下<br>聲母辨音・生活詞彙・敲擊樂器・節拍</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 步驟二 -->
+      <div id="setup-step-2" style="display:none;">
+        <div class="input-row">
+          <div class="form-group">
+            <label>冒險隊員姓名</label>
+            <input type="text" class="form-input" id="input-name" placeholder="例如：朱溪榮" maxlength="10" />
+          </div>
+          <div class="form-group" style="max-width:110px;">
+            <label>班別</label>
+            <input type="text" class="form-input" id="input-class" value="1B" maxlength="6" />
+          </div>
+        </div>
+
+        <label style="display:block; font-size:12px; color:var(--text-muted); font-weight:700;">選擇你的 Q 版探險隊員：</label>
+        <div class="role-cards">
+          <div class="role-card selected" data-role="captain" data-emoji="🏴‍☠️">
+            <span class="role-emoji">🏴‍☠️</span>
+            <div style="font-size:13px; font-weight:800;">海島小船長</div>
+            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">掌舵乘風破浪</div>
+          </div>
+          <div class="role-card" data-role="mage" data-emoji="🧙‍♂️">
+            <span class="role-emoji">🧙‍♂️</span>
+            <div style="font-size:13px; font-weight:800;">森林小法師</div>
+            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">語文智慧魔法</div>
+          </div>
+          <div class="role-card" data-role="pilot" data-emoji="🧑‍✈️">
+            <span class="role-emoji">🧑‍✈️</span>
+            <div style="font-size:13px; font-weight:800;">天空飛行員</div>
+            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">雲端探索先鋒</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="secondary-btn" id="btn-setup-prev" style="display:none;">上一步</button>
+      <button class="primary-btn" id="btn-setup-next">下一步：建立名牌 ➔</button>
+    </div>
+  </div>
+</div>
+
+<!-- 入關前「冒險錦囊」彈窗 -->
+<div class="modal-overlay" id="guide-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="guide-title">📜 冒險錦囊</div>
+      <button class="close-btn" onclick="closeModal('guide-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="guide-mascot-box">
+        <div class="mascot-icon">🦉</div>
+        <div>
+          <div style="font-weight:900; color:var(--accent-sky); font-size:14px;">燈塔貓頭鷹博士的溫習小錦囊：</div>
+          <ul class="tip-list" id="guide-tips-list"></ul>
+        </div>
+      </div>
+
+      <div class="stamp-preview-box">
+        <div style="font-size:36px;" id="guide-stamp-emoji">🏅</div>
+        <div>
+          <div style="font-size:12px; color:#fde68a; font-weight:800;">過關紀念獎勵（答對 70% 或以上即可點亮關卡）</div>
+          <div style="font-size:15px; font-weight:900; color:#fff; margin-top:2px;" id="guide-stamp-name">關卡紀念郵票</div>
+          <div style="font-size:12px; color:#cbd5e1; margin-top:2px;" id="guide-mode-desc">本關題庫共 30 題</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="secondary-btn" onclick="closeModal('guide-modal')">返回地圖</button>
+      <button class="primary-btn" id="btn-start-quiz">🚀 出發闖關！</button>
+    </div>
+  </div>
+</div>
+
+<!-- 闖關答題彈窗 -->
+<div class="modal-overlay" id="quiz-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="quiz-header-title">🏮 中文島・第 1 關</div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="quiz-counter" style="font-size:13px; font-weight:800; color:#7dd3fc;">1 / 10</span>
+        <button class="close-btn" id="btn-quit-quiz">✕</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="quiz-progress-bar">
+        <div class="quiz-progress-fill" id="quiz-progress-fill" style="width:10%;"></div>
+      </div>
+
+      <div class="question-box" id="question-text">題目載入中...</div>
+
+      <div class="options-grid" id="options-grid"></div>
+
+      <!-- 三段式漸進提示 -->
+      <div class="hint-area">
+        <div class="hint-header">
+          <span style="font-size:12px; font-weight:800; color:#fde68a;">🦉 貓頭鷹博士提示站（一步步引導你思考）</span>
+          <button class="hint-btn" id="btn-next-hint">💡 查看提示 (0/3)</button>
+        </div>
+        <div class="hint-steps" id="hint-steps"></div>
+      </div>
+    </div>
+    <div class="modal-footer" style="justify-content:space-between; align-items:center;">
+      <div id="quiz-feedback" style="font-size:14px; font-weight:800;"></div>
+      <button class="primary-btn" id="btn-next-question" style="display:none;">下一題 ➔</button>
+    </div>
+  </div>
+</div>
+
+<!-- 結算彈窗 -->
+<div class="modal-overlay" id="result-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">🎉 探險結算報告</div>
+    </div>
+    <div class="modal-body" style="text-align:center;">
+      <div id="result-emoji" style="font-size:56px; margin-bottom:6px;">🏆</div>
+      <h2 id="result-heading" style="margin:0; font-size:22px; color:var(--accent-gold);">太厲害啦！成功點亮小島！</h2>
+      <p id="result-score-text" style="font-size:15px; color:#e2e8f0; margin:8px 0 14px 0;">答對 9 / 10 題（90%）</p>
+      <div id="result-reward-box" class="stamp-preview-box" style="justify-content:center; text-align:left;"></div>
+    </div>
+    <div class="modal-footer" style="justify-content:center;">
+      <button class="primary-btn" onclick="closeModal('result-modal')">返回群島地圖 🗺️</button>
+    </div>
+  </div>
+</div>
+
+<!-- 郵票收集冊 / 裝備櫃 / 寶箱彈窗 -->
+<div class="modal-overlay" id="collection-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="collection-title">📮 郵票收集冊</div>
+      <button class="close-btn" onclick="closeModal('collection-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="collection-desc" style="font-size:12px; color:var(--text-muted); margin-top:0;"></p>
+      <div class="collect-grid" id="collection-grid"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="primary-btn" onclick="closeModal('collection-modal')">關閉</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================================
+   1. 題庫與課程設定（聖公會主風小學 2026-2027 1下用書表）
+   每條題目格式：[題目, [選項A, 選項B, 選項C, 選項D], 正確索引(0-3), [提示1(例子), 提示2(規則), 提示3(關鍵線索)]]
+   ============================================================================ */
+const ISLANDS_CONFIG = [
+  {
+    id: 'chi',
+    name: '中文島',
+    icon: '🏮',
+    color: 0xfb7185,
+    pos: { x: -6.5, z: -4.2 },
+    book: '現代中國語文 1下1、1下2',
+    ready: true,
+    levels: [
+      {
+        id: 'chi_1',
+        num: 1,
+        title: '量詞與詞語配搭',
+        desc: '正確運用量詞與生活雙音節詞語',
+        stamp: { emoji: '🖌️', name: '妙筆生花郵票' },
+        tips: [
+          '不同形狀和性質的事物要配搭專屬「量詞」，例如扁平的畫用「一幅畫」，流動的風用「一陣風」。',
+          '讀詞語時可以在心裡默念一次，看看搭配起來是否順口自然。'
+        ],
+        questions: [
+          ["牆上掛著一（　）美麗的圖畫。", ["幅", "陣", "粒", "首"], 0, ["想一想布或紙張展開掛在牆上的樣子。", "形容圖畫、地圖或布料，通常用「幅」。", "答案是部首為「巾」的「幅」。"]],
+          ["春天來了，吹來一（　）溫暖的微風。", ["塊", "陣", "張", "雙"], 1, ["風是一陣一陣吹過來的。", "形容風、雨或掌聲等短暫出現的事物，常用「陣」。", "答案是耳朵旁的「陣」。"]],
+          ["天空中飄著一（　）白白的雲。", ["條", "朵", "本", "支"], 1, ["白雲看起來像棉花或花朵一樣。", "雲彩和花兒一樣，都可以用「朵」來數。", "答案是「一朵雲」的「朵」。"]],
+          ["海面上有一（　）大輪船正在航行。", ["艘", "棵", "頂", "座"], 0, ["輪船是在水面上航行的交通工具。", "專門用來數船隻的量詞是「舟」字旁的字。", "答案是「一艘船」的「艘」。"]],
+          ["弟弟穿上一（　）新運動鞋去跑步。", ["件", "雙", "條", "把"], 1, ["鞋子有左腳和右腳，一共兩隻。", "成對出現的物品（如鞋、襪、手）用「雙」。", "答案是「一雙鞋」的「雙」。"]],
+          ["河面上建了一（　）石橋，方便行人過河。", ["座", "張", "粒", "篇"], 0, ["石橋像小山一樣穩固地架在河上。", "形容高山、大樓或橋樑等大型建築物，常用「座」。", "答案是「一座橋」的「座」。"]],
+          ["我們要愛惜食物，連一（　）米飯也不要浪費。", ["條", "粒", "把", "陣"], 1, ["米飯是一顆顆細小圓圓的。", "形容細小顆粒狀的東西（如米、沙、豆），用「粒」。", "答案是米字旁的「粒」。"]],
+          ["今天老師教我們朗誦一（　）唐詩。", ["首", "棵", "塊", "頂"], 0, ["詩歌和歌曲都可以用同一個量詞。", "「一（　）歌」和「一（　）詩」用的是同一個字。", "答案是「首」。"]],
+          ["下雨了，媽媽拿出一（　）雨傘遮雨。", ["把", "張", "本", "片"], 0, ["雨傘有手柄可以握住。", "有手柄可握的器具（如傘、椅子、刀）常用「把」。", "答案是提手旁的「把」。"]],
+          ["公園裡種了許多高大的（　），夏天很涼快。", ["樹木", "書本", "汽水", "鉛筆"], 0, ["公園泥土裡種植、能遮太陽的植物。", "由樹幹和枝葉組成的植物統稱「樹木」。", "答案是「樹木」。"]],
+          ["小河裡有一（　）紅色的金魚在游水。", ["條", "座", "雙", "頂"], 0, ["金魚的身體長長的。", "形容細長或會游動的動物（如魚、蛇、狗），常用「條」。", "答案是「一條魚」的「條」。"]],
+          ["書桌上放著一（　）白紙，讓我畫畫。", ["張", "棵", "艘", "陣"], 0, ["紙張平平薄薄的，可以鋪在桌上。", "平面薄片狀的物件（如紙、桌子、床）常用「張」。", "答案是「一張紙」的「張」。"]],
+          ["秋天到了，一（　）黃葉從樹上飄落下來。", ["片", "雙", "座", "首"], 0, ["樹葉薄薄輕輕的，在空中飄落。", "形容扁平而薄的東西（如葉子、麵包、雪花），用「片」。", "答案是「一片葉子」的「片」。"]],
+          ["妹妹過生日，桌上放著一（　）大蛋糕。", ["個", "條", "把", "陣"], 0, ["蛋糕圓圓大大的，是最常見的物件。", "最常用的通用量詞，如「一（　）蘋果」。", "答案是「個」。"]],
+          ["校門前停著一（　）黃色的校巴。", ["輛", "棵", "朵", "本"], 0, ["校巴是有輪子的陸上交通工具。", "凡是有車輪的交通工具（車、單車）都用「車」字旁的量詞。", "答案是「一輛車」的「輛」。"]],
+          ["客廳的天花板上掛著一（　）明亮的電燈。", ["盞", "條", "雙", "粒"], 0, ["電燈在晚上會發光照明。", "專門用來計算燈具的量詞是「盞」。", "答案是「一盞燈」的「盞」。"]],
+          ["這家餐廳的食物十分（　），客人都讚不絕口。", ["美味", "吵鬧", "寒冷", "整齊"], 0, ["食物讓人讚不絕口，代表很好吃。", "形容食物味道極好，稱為「美味」。", "答案是「美味」。"]],
+          ["同學們把課室打掃得十分（　），一點垃圾也沒有。", ["乾淨", "危險", "傷心", "烏黑"], 0, ["沒有垃圾和灰塵的環境是什麼樣子？", "形容清潔、沒有污垢的詞語是「乾淨」。", "答案是「乾淨」。"]],
+          ["夜晚的天空掛滿了一（　）閃亮的小星星。", ["顆", "把", "雙", "輛"], 0, ["星星在夜空裡像一粒粒小寶石。", "形容圓形或粒狀的東西（如星星、珍珠、牙齒），常用「顆」。", "答案是「一顆星星」的「顆」。"]],
+          ["早上起床後，我會自己把被子疊得（　）。", ["整齊", "熱鬧", "新鮮", "勇敢"], 0, ["被子摺好放平，不凌亂。", "形容有條理、不雜亂的詞語是「整齊」。", "答案是「整齊」。"]],
+          ["新年期間，大街小巷張燈結彩，非常（　）。", ["熱鬧", "安靜", "寒冷", "孤單"], 0, ["過年時人來人往，充滿歡笑聲。", "形容人多、氣氛活躍的詞語是「熱鬧」。", "答案是「熱鬧」。"]],
+          ["爸爸買了一（　）故事書送給我做禮物。", ["本", "條", "陣", "頂"], 0, ["故事書是一頁頁裝訂起來的。", "計算書籍、簿冊的量詞是「本」。", "答案是「一本書」的「本」。"]],
+          ["陽光照射進房間，感覺非常（　）舒適。", ["溫暖", "冰冷", "黑暗", "潮濕"], 0, ["太陽照在身上暖洋洋的。", "形容不冷不熱、令人舒適的溫度是「溫暖」。", "答案是「溫暖」。"]],
+          ["草地上長著一（　）綠油油的大榕樹。", ["棵", "艘", "雙", "首"], 0, ["大榕樹是有樹幹和樹根的植物。", "計算植物（如樹、草、菜）常用「木」字旁的量詞。", "答案是「一棵樹」的「棵」。"]],
+          ["樹枝上停著一（　）可愛的小麻雀。", ["隻", "張", "幅", "輛"], 0, ["小麻雀是小動物。", "計算飛禽走獸（如鳥、貓、狗）最常用「隻」。", "答案是「一隻小鳥」的「隻」。"]],
+          ["我們在圖書館裡要保持（　），不要大聲說話。", ["安靜", "吵鬧", "驕傲", "懶惰"], 0, ["圖書館需要大家專心看書，不能發出噪音。", "形容沒有聲音、不吵鬧的詞語是「安靜」。", "答案是「安靜」。"]],
+          ["晴朗的早晨，我們呼吸著（　）的空氣。", ["清新", "混濁", "臭味", "陳舊"], 0, ["早上公園裡的空氣讓人精神爽利。", "形容空氣清爽潔淨的詞語是「清新」。", "答案是「清新」。"]],
+          ["小華上課時總是（　）聽講，所以成績很好。", ["專心", "粗心", "貪玩", "害怕"], 0, ["把全部注意力放在老師講課上。", "形容集中精神、不三心二意的詞語是「專心」。", "答案是「專心」。"]],
+          ["奶奶織了一（　）毛衣送給我，冬天穿很暖和。", ["件", "條", "雙", "把"], 0, ["毛衣是穿在上半身的衣物。", "計算上衣、外套的量詞通常用「件」。", "答案是「一件毛衣」的「件」。"]],
+          ["午後突然下了一（　）太陽雨，天邊還出現了彩虹。", ["場", "本", "雙", "張"], 0, ["雨下了一段時間後就停了。", "形容雨、雪、比賽或電影，常用「場」。", "答案是「一場雨」的「場」。"]]
+        ]
+      },
+      {
+        id: 'chi_2',
+        num: 2,
+        title: '反義詞與近義詞',
+        desc: '辨別意思相反與意思相近的詞語',
+        stamp: { emoji: '☯️', name: '陰陽雙魚郵票' },
+        tips: [
+          '「反義詞」是意思完全相反的詞，例如「大」對「小」、「上」對「下」。',
+          '「近義詞」是意思差不多的詞，例如「快樂」和「開心」可以互相替換。'
+        ],
+        questions: [
+          ["「高」的反義詞是什麼？", ["矮", "長", "大", "胖"], 0, ["長頸鹿很高，小老鼠很（　）。", "形容身材或高度不足的字。", "答案是「矮」。"]],
+          ["「快」的反義詞是什麼？", ["慢", "急", "早", "遠"], 0, ["兔子跑得快，烏龜爬得（　）。", "速度不快叫做什麼？", "答案是「慢」。"]],
+          ["「冷」的反義詞是什麼？", ["熱", "涼", "冰", "濕"], 0, ["冬天很冷，夏天很（　）。", "溫度高、讓人出汗的感覺。", "答案是「熱」。"]],
+          ["「開」的反義詞是什麼？", ["關", "進", "出", "放"], 0, ["上課時要（　）書本，放學時要（　）燈。", "把門窗合起來的動作。", "答案是「關」。"]],
+          ["「長」的反義詞是什麼？", ["短", "細", "窄", "低"], 0, ["長頸鹿的脖子很長，小兔的尾巴很（　）。", "長度不長叫做什麼？", "答案是「短」。"]],
+          ["「進」的反義詞是什麼？", ["出", "入", "來", "回"], 0, ["走進課室是「進」，離開課室是「（　）」。", "從裡面走到外面。", "答案是「出」。"]],
+          ["「升」的反義詞是什麼？", ["降", "飛", "跳", "浮"], 0, ["早上太陽升起，傍晚太陽下（　）。", "從高處往下移動。", "答案是「降」。"]],
+          ["「早」的反義詞是什麼？", ["晚", "晨", "午", "快"], 0, ["早上叫「早」，夜晚叫「（　）」。", "時間遲或天黑的時候。", "答案是「晚」。"]],
+          ["「粗」的反義詞是什麼？", ["細", "大", "重", "深"], 0, ["大象的腿很粗，小鳥的腳很（　）。", "形容線條或柱子不粗壯。", "答案是「細」。"]],
+          ["「深」的反義詞是什麼？", ["淺", "高", "遠", "滿"], 0, ["大海的水很深，小水窪的水很（　）。", "從水面到水底距離很短。", "答案是「淺」。"]],
+          ["「輕」的反義詞是什麼？", ["重", "軟", "薄", "小"], 0, ["羽毛很輕，大石頭很（　）。", "拿起來很費力氣的感覺。", "答案是「重」。"]],
+          ["「軟」的反義詞是什麼？", ["硬", "滑", "乾", "甜"], 0, ["棉花糖很軟，核桃殼很（　）。", "按下去不會變形的質感。", "答案是「硬」。"]],
+          ["「甜」的反義詞是什麼？", ["苦", "香", "辣", "鹹"], 0, ["糖果吃起來很甜，中藥喝起來很（　）。", "和甘甜相反的味道。", "答案是「苦」。"]],
+          ["「新」的反義詞是什麼？", ["舊", "壞", "髒", "破"], 0, ["剛買的書包是新的，用了幾年的書包是（　）的。", "使用過很久、不再嶄新的。", "答案是「舊」。"]],
+          ["「遠」的反義詞是什麼？", ["近", "低", "後", "外"], 0, ["星星離我們很遠，書本離我們很（　）。", "距離很短的意思。", "答案是「近」。"]],
+          ["「快樂」的近義詞是什麼？", ["開心", "傷心", "生氣", "害怕"], 0, ["收到生日禮物時，我們覺得很快樂，也就是很（　）。", "心情愉快、高興的詞語。", "答案是「開心」。"]],
+          ["「美麗」的近義詞是什麼？", ["漂亮", "醜陋", "整齊", "乾淨"], 0, ["花園裡的花朵很美麗，也可以說很（　）。", "讚美事物好看的詞語。", "答案是「漂亮」。"]],
+          ["「馬上」的近義詞是什麼？", ["立刻", "慢慢", "將來", "從前"], 0, ["聽到上課鐘聲，同學們（　）回到座位坐好。", "表示時間非常快、不拖延。", "答案是「立刻」。"]],
+          ["「尋找」的近義詞是什麼？", ["找尋", "放棄", "躲藏", "忘記"], 0, ["小狗在草叢裡（　）它心愛的皮球。", "把「尋找」兩個字倒過來也是一個詞。", "答案是「找尋」。"]],
+          ["「喜歡」的近義詞是什麼？", ["喜愛", "討厭", "害怕", "拒絕"], 0, ["我非常喜歡畫畫，也就是很（　）畫畫。", "對事物有好感、愛好的詞語。", "答案是「喜愛」。"]],
+          ["「朋友」的近義詞是什麼？", ["夥伴", "敵人", "陌生人", "老師"], 0, ["同學們是我們一起學習和玩耍的好（　）。", "同伴、好友的意思。", "答案是「夥伴」。"]],
+          ["「感謝」的近義詞是什麼？", ["多謝", "道歉", "請求", "拒絕"], 0, ["別人幫助了我們，我們要向他說聲（　）。", "表達謝意的常用詞語。", "答案是「多謝」。"]],
+          ["「安靜」的近義詞是什麼？", ["寧靜", "吵鬧", "熱鬧", "喧嘩"], 0, ["夜晚的鄉村非常安靜，也可以說非常（　）。", "沒有聲音、平和靜謐的意思。", "答案是「寧靜」。"]],
+          ["「聰明」的近義詞是什麼？", ["伶俐", "愚笨", "懶惰", "粗心"], 0, ["這隻小猴子既活潑又（　），很快就學會了把戲。", "形容頭腦靈活、機靈。", "答案是「伶俐」。"]],
+          ["「胖」的反義詞是什麼？", ["瘦", "矮", "小", "弱"], 0, ["小豬吃得多長得很胖，小猴長得很（　）。", "身體不肥胖、偏纖細。", "答案是「瘦」。"]],
+          ["「笑」的反義詞是什麼？", ["哭", "叫", "唱", "跳"], 0, ["開心時會笑，難過時會（　）。", "流眼淚的動作。", "答案是「哭」。"]],
+          ["「真」的反義詞是什麼？", ["假", "錯", "壞", "空"], 0, ["這朵花是真花，那朵塑膠花是（　）花。", "不真實、人造的意思。", "答案是「假」。"]],
+          ["「方法」的近義詞是什麼？", ["辦法", "問題", "困難", "結果"], 0, ["我們一起動腦筋，一定能想出解決困難的（　）。", "處理事情的途徑或主意。", "答案是「辦法」。"]],
+          ["「白天」的反義詞是什麼？", ["黑夜", "早晨", "中午", "黃昏"], 0, ["太陽出來是白天，月亮和星星出來是（　）。", "天黑後的夜晚。", "答案是「黑夜」。"]],
+          ["「開始」的反義詞是什麼？", ["結束", "準備", "進行", "繼續"], 0, ["比賽有「開始」，也有「（　）」的時候。", "事情全部完成、停止。", "答案是「結束」。"]]
+        ]
+      },
+      {
+        id: 'chi_3',
+        num: 3,
+        title: '部首與漢字結構',
+        desc: '認識常見偏旁部首與漢字字形秘密',
+        stamp: { emoji: '🏯', name: '方塊漢字郵票' },
+        tips: [
+          '漢字的「部首」常常提示這個字的意思，例如「氵」跟水有關，「艹」跟植物有關，「扌」跟手的動作有關。',
+          '觀察字的左右或上下部分，就能輕鬆找出它的部首！'
+        ],
+        questions: [
+          ["「花、草、葉」這三個字的部首是什麼？", ["艹（草字頭）", "木（木字旁）", "⺮（竹字頭）", "氵（三點水）"], 0, ["花、草、葉都是植物。", "它們的頂部都有兩個小十字。", "答案是「艹（草字頭）」。"]],
+          ["「河、海、洗」這三個字的部首是什麼？", ["氵（三點水）", "冫（兩點水）", "訁（言字旁）", "亻（單人旁）"], 0, ["河、海、洗都和水有關。", "左邊有三滴小水點的部首。", "答案是「氵（三點水）」。"]],
+          ["「林、樹、橋」這三個字的部首是什麼？", ["木（木字旁）", "禾（禾木旁）", "扌（提手旁）", "艹（草字頭）"], 0, ["樹林和古時候的橋都是用木頭造的。", "左邊都有一個「木」字。", "答案是「木（木字旁）」。"]],
+          ["「說、話、請」這三個字的部首是什麼？", ["訁（言字旁）", "氵（三點水）", "口（口字旁）", "亻（單人旁）"], 0, ["說話和請求都要用到語言。", "左邊是「言」字變形而成的偏旁。", "答案是「訁（言字旁）」。"]],
+          ["「打、拍、捉」這三個字的部首是什麼？", ["扌（提手旁）", "木（木字旁）", "犭（反犬旁）", "足（足字旁）"], 0, ["打球、拍手、捉迷藏都要用手。", "左邊是「手」字變形而成的偏旁。", "答案是「扌（提手旁）」。"]],
+          ["「吃、喝、唱」這三個字的部首是什麼？", ["口（口字旁）", "日（日字旁）", "目（目字旁）", "月（月字旁）"], 0, ["吃飯、喝水、唱歌都要張開嘴巴。", "左邊都有一個小小的「口」字。", "答案是「口（口字旁）」。"]],
+          ["「你、他、們」這三個字的部首是什麼？", ["亻（單人旁）", "彳（雙人旁）", "訁（言字旁）", "氵（三點水）"], 0, ["你、他、們都是用來稱呼人的。", "左邊是「人」字站直的偏旁。", "答案是「亻（單人旁）」。"]],
+          ["「跑、跳、踢」這三個字的部首是什麼？", ["足（足字旁）", "走（走字旁）", "扌（提手旁）", "目（目字旁）"], 0, ["跑步、跳高、踢球都要用到雙腳。", "左邊是「足」字變形而成的偏旁。", "答案是「足（足字旁）」。"]],
+          ["「媽、姐、妹」這三個字的部首是什麼？", ["女（女字旁）", "子（子字旁）", "亻（單人旁）", "宀（寶蓋頭）"], 0, ["媽媽、姐姐、妹妹都是女性親人。", "左邊都有一個「女」字。", "答案是「女（女字旁）」。"]],
+          ["「晴、明、晚」這三個字的部首是什麼？", ["日（日字旁）", "月（月字旁）", "目（目字旁）", "白（白字旁）"], 0, ["晴天、光明、早晚都和太陽有關。", "左邊都有一個「日」字。", "答案是「日（日字旁）」。"]],
+          ["「眼、睛、看」這三個字都和身體哪個部位有關？", ["眼睛（目部）", "耳朵（耳部）", "嘴巴（口部）", "雙手（手部）"], 0, ["它們都是用來觀察周圍事物的。", "「眼」和「睛」的左邊都是「目」字。", "答案是「眼睛（目部）」。"]],
+          ["「遠、近、送」這三個字的部首是什麼？", ["辶（走之底）", "廴（建之底）", "走（走字旁）", "足（足字旁）"], 0, ["遠近和送行都和走路移動有關。", "左下角托住整個字的偏旁。", "答案是「辶（走之底）」。"]],
+          ["「筆、笑、籃」這三個字的部首是什麼？", ["⺮（竹字頭）", "艹（草字頭）", "宀（寶蓋頭）", "雨（雨字頭）"], 0, ["古時候的毛筆和籃子都是用竹子做的。", "頂部像兩片竹葉的偏旁。", "答案是「⺮（竹字頭）」。"]],
+          ["「雪、雷、雲」這三個字的部首是什麼？", ["雨（雨字頭）", "雲（雲字頭）", "風（風字旁）", "氵（三點水）"], 0, ["雪、雷、雲都是天空中的天氣現象。", "頂部都有一個扁扁的「雨」字。", "答案是「雨（雨字頭）」。"]],
+          ["「蝴、蝶、螞、蟻」這四個字的部首是什麼？", ["虫（虫字旁）", "犭（反犬旁）", "魚（魚字旁）", "鳥（鳥字旁）"], 0, ["蝴蝶和螞蟻都是小昆蟲。", "左邊都有一個「虫」字。", "答案是「虫（虫字旁）」。"]],
+          ["「思、想、念」這三個字的部首是什麼？", ["心（心字底）", "忄（豎心旁）", "田（田字旁）", "木（木字旁）"], 0, ["思考、想念都是心裡的活動。", "底部都有一個「心」字。", "答案是「心（心字底）」。"]],
+          ["「快、慢、忙」這三個字的部首是什麼？", ["忄（豎心旁）", "心（心字底）", "扌（提手旁）", "亻（單人旁）"], 0, ["心情急切或忙碌都和心境有關。", "左邊是直立起來的「心」字旁。", "答案是「忄（豎心旁）」。"]],
+          ["「貓、狗、猴」這三個字的部首是什麼？", ["犭（反犬旁）", "虫（虫字旁）", "亻（單人旁）", "牛（牛字旁）"], 0, ["貓、狗、猴子都是四隻腳的動物。", "左邊像小動物蹲著的偏旁。", "答案是「犭（反犬旁）」。"]],
+          ["「家、安、寶」這三個字的部首是什麼？", ["宀（寶蓋頭）", "穴（穴寶蓋）", "冖（禿寶蓋）", "广（廣字頭）"], 0, ["家裡有屋頂遮風擋雨，讓人感到安心。", "頂部像屋頂且上面有一點的偏旁。", "答案是「宀（寶蓋頭）」。"]],
+          ["「明」字是由哪兩個字組合而成的？", ["日 ＋ 月", "目 ＋ 月", "日 ＋ 目", "白 ＋ 月"], 0, ["太陽和月亮一起發光，世界就很明亮。", "左邊是太陽「日」，右邊是月亮「月」。", "答案是「日 ＋ 月」。"]],
+          ["「休」字是由「亻」和哪個字組合而成的？", ["木", "本", "禾", "林"], 0, ["人靠在樹木旁邊乘涼休息。", "左邊是「亻」，右邊是樹木的「木」。", "答案是「木」。"]],
+          ["「好」字是由哪兩個字組合而成的？", ["女 ＋ 子", "母 ＋ 子", "女 ＋ 了", "如 ＋ 子"], 0, ["媽媽（女）抱著孩子（子），畫面真美好。", "左邊是「女」，右邊是「子」。", "答案是「女 ＋ 子」。"]],
+          ["「鮮」字是由「魚」和哪個字組合而成的？", ["羊", "美", "牛", "草"], 0, ["魚肉和羊肉煮在一起味道非常鮮美。", "左邊是「魚」，右邊是「羊」。", "答案是「羊」。"]],
+          ["下列哪一個字是「左右結構」的漢字？", ["林", "早", "花", "尖"], 0, ["左右結構就是左邊一半、右邊一半並排。", "「早、花、尖」都是上下兩部分疊起來的。", "答案是兩個木並排的「林」。"]],
+          ["下列哪一個字是「上下結構」的漢字？", ["星", "他", "打", "河"], 0, ["上下結構就是上面一部分、下面一部分疊在一起。", "「星」上面是「日」，下面是「生」。", "答案是「星」。"]],
+          ["「鴨、鵝、雞」這三個字的部首是什麼？", ["鳥（鳥字旁）", "隹（隹字旁）", "虫（虫字旁）", "魚（魚字旁）"], 0, ["鴨、鵝、雞都是有羽毛的禽鳥類。", "右邊都有一個「鳥」字。", "答案是「鳥（鳥字旁）」。"]],
+          ["「飽、飯、餓」這三個字的部首是什麼？", ["飠（食字旁）", "訁（言字旁）", "氵（三點水）", "金（金字旁）"], 0, ["吃飽、吃飯、肚子餓都和食物有關。", "左邊是「食」字變形而成的偏旁。", "答案是「飠（食字旁）」。"]],
+          ["「秋、種、稻」這三個字的部首是什麼？", ["禾（禾木旁）", "木（木字旁）", "米（米字旁）", "艹（草字頭）"], 0, ["秋天是收割稻穀農作物的季節。", "左邊比「木」字多了一撇的偏旁。", "答案是「禾（禾木旁）」。"]],
+          ["「鐵、銀、銅」這三個字的部首是什麼？", ["金（金字旁）", "飠（食字旁）", "全（全字旁）", "王（王字旁）"], 0, ["鐵、銀、銅都是金屬。", "左邊是「金」字變形而成的偏旁。", "答案是「金（金字旁）」。"]],
+          ["「林」有兩個木，三個木合起來是什麼字？", ["森", "木", "本", "休"], 0, ["很多很多樹木聚在一起就變成了（　）林。", "品字形結構，上面一個木，下面兩個木。", "答案是「森」。"]]
+        ]
+      },
+      {
+        id: 'chi_4',
+        num: 4,
+        title: '標點符號與句子重組',
+        desc: '正確運用逗號、句號、問號、感嘆號與通順句式',
+        stamp: { emoji: '📜', name: '錦繡文章郵票' },
+        tips: [
+          '說話中間停頓用「，」（逗號）；說完一句話用「。」（句號）；提出問題用「？」（問號）；表達驚喜或讚嘆用「！」（感嘆號）。',
+          '重組句子時，先找出「誰（人物）」在「哪裡」做「什麼事情」。'
+        ],
+        questions: [
+          ["今天天氣真好啊（　）括號裡應該填哪個標點符號？", ["！", "？", "、", "："], 0, ["句尾有語氣詞「啊」，表達讚嘆開心的感情。", "表示驚喜、讚嘆或強烈感情要用感嘆號。", "答案是「！」。"]],
+          ["請問圖書館在哪裡（　）括號裡應該填哪個標點符號？", ["？", "。", "！", "，"], 0, ["這句話是在向別人提出問題。", "句中有「哪裡」等疑問詞，句尾要用問號。", "答案是「？」。"]],
+          ["早上起床後（　）我先刷牙洗臉。括號裡應該填什麼？", ["，", "。", "？", "！"], 0, ["這句話還沒說完，中間需要停頓一下。", "句子中間的短暫停頓要用逗號。", "答案是「，」。"]],
+          ["我們要愛護花草樹木（　）括號裡應該填哪個標點符號？", ["。", "？", "，", "、"], 0, ["這是一句完整陳述道理的話，已經說完了。", "陳述句說完後，句尾要用句號。", "答案是「。」。"]],
+          ["你的書包裡有什麼文具（　）", ["？", "。", "！", "，"], 0, ["這句話在詢問書包裡的東西。", "有疑問詞「什麼」，需要對方回答。", "答案是「？」。"]],
+          ["哇（　）這隻大熊貓真可愛呀（　）兩個括號依序填什麼？", ["，　！", "？　。", "。　？", "，　？"], 0, ["「哇」後面稍作停頓，整句話在讚美大熊貓很可愛。", "第一個空用逗號停頓，句尾有「呀」用感嘆號。", "答案是「，　！」。"]],
+          ["重組句子：①在草地上 ②小羊 ③吃青草。正確順序是：", ["②①③", "①③②", "③②①", "②③①"], 0, ["先說「誰」（小羊），再說「在哪裡」（在草地上），最後說「做什麼」（吃青草）。", "小羊＋在草地上＋吃青草。", "正確順序是「②①③」。"]],
+          ["重組句子：①去公園 ②星期天 ③我和媽媽。正確順序是：", ["②③①", "①②③", "③①②", "①③②"], 0, ["時間詞（星期天）通常放在句子最前面。", "星期天＋我和媽媽＋去公園。", "正確順序是「②③①」。"]],
+          ["重組句子：①真美麗 ②公園裡的 ③花朵！正確順序是：", ["②③①", "①②③", "③①②", "②①③"], 0, ["先說什麼地方的東西（公園裡的花朵），再說怎麼樣（真美麗）。", "公園裡的＋花朵＋真美麗！", "正確順序是「②③①」。"]],
+          ["重組句子：①認真地 ②同學們 ③在課室裡 ④寫字。正確順序是：", ["②③①④", "①②③④", "③②④①", "②①④③"], 0, ["誰（同學們）＋在哪裡（在課室裡）＋怎樣（認真地）＋做什麼（寫字）。", "「認真地」要放在動作「寫字」前面。", "正確順序是「②③①④」。"]],
+          ["「小鳥在樹枝上快樂地（　）。」括號裡填哪個詞最合適？", ["唱歌", "游泳", "寫字", "開車"], 0, ["小鳥在樹枝上會發出清脆悅耳的聲音。", "小鳥不會游泳、寫字或開車。", "答案是「唱歌」。"]],
+          ["「哥哥（　）弟弟一起在客廳看圖書。」括號裡填哪個字？", ["和", "在", "是", "的"], 0, ["連接哥哥與弟弟兩個人。", "表示「與、同」的連接詞。", "答案是「和」。"]],
+          ["下列哪一句的標點符號使用「完全正確」？", ["你喜歡吃蘋果嗎？", "你喜歡吃蘋果嗎。", "你喜歡吃蘋果嗎！", "你喜歡吃蘋果嗎，"], 0, ["句尾有「嗎」字，是一個問句。", "問句結尾必須用問號「？」。", "答案是「你喜歡吃蘋果嗎？」。"]],
+          ["下列哪一句是通順完整的句子？", ["魚兒在水裡自由自在地游來游去。", "在水裡魚兒游來游去自由自在地。", "游來游去魚兒自由自在地在水裡。", "自由自在地水裡魚兒在游來游去。"], 0, ["先寫主語「魚兒」，再寫地點「在水裡」，最後寫動作。", "「自由自在地」修飾「游來游去」。", "答案是第一句。"]],
+          ["重組句子：①送給我 ②生日禮物 ③爸爸 ④一份。正確順序是：", ["③①④②", "①③②④", "④②③①", "③④②①"], 0, ["誰（爸爸）＋做什麼（送給我）＋數量（一份）＋東西（生日禮物）。", "爸爸＋送給我＋一份＋生日禮物。", "正確順序是「③①④②」。"]],
+          ["「天黑了，月亮和星星都（　）出來了。」括號裡填什麼？", ["跑", "吃", "喝", "寫"], 0, ["把月亮和星星當作小朋友一樣生動描寫。", "晚上它們出現在夜空中，像從雲層裡「跑」出來。", "答案是「跑」。"]],
+          ["「公園裡有紅花（　）有綠草（　）還有高大的樹木。」括號填什麼？", ["，　，", "？　？", "！　！", "。　。"], 0, ["這是一句排比句，中間並列的事物之間要停頓。", "句中並列停頓都使用逗號「，」。", "答案是「，　，」。"]],
+          ["重組句子：①幫媽媽 ②放學後 ③做家務 ④我。正確順序是：", ["②④①③", "④②③①", "①③②④", "②①③④"], 0, ["時間（放學後）＋誰（我）＋幫誰（幫媽媽）＋做什麼（做家務）。", "放學後＋我＋幫媽媽＋做家務。", "正確順序是「②④①③」。"]],
+          ["「這座大樓多麼高大呀（　）」括號裡應該填什麼？", ["！", "？", "、", "，"], 0, ["「多麼……呀」是感嘆句式。", "表達讚嘆大樓高大的感情要用感嘆號。", "答案是「！」。"]],
+          ["「為什麼小魚可以在水裡呼吸（　）」括號裡應該填什麼？", ["？", "。", "！", "，"], 0, ["句首有疑問詞「為什麼」。", "提出疑問要用問號。", "答案是「？」。"]],
+          ["重組句子：①開心地 ②小朋友們 ③在操場上 ④玩遊戲。正確順序是：", ["②③①④", "③②①④", "②①③④", "①④②③"], 0, ["誰（小朋友們）＋地點（在操場上）＋心情（開心地）＋動作（玩遊戲）。", "小朋友們＋在操場上＋開心地＋玩遊戲。", "正確順序是「②③①④」。"]],
+          ["「春風吹過，柳樹（　）起了長長的辮子。」括號裡填哪個動詞最生動？", ["梳", "吃", "踢", "讀"], 0, ["把柳樹的枝條比作小姑娘的長辮子。", "對著鏡子整理頭髮的動作是「梳」。", "答案是「梳」。"]],
+          ["「我（　）一名小一學生。」括號裡應該填哪個字？", ["是", "有", "在", "和"], 0, ["表示身份的判斷句：「我是……」。", "最基本的肯定判斷動詞。", "答案是「是」。"]],
+          ["重組句子：①游來游去 ②清澈的 ③小魚在 ④河水裡。正確順序是：", ["③②④①", "②④③①", "③①②④", "④②③①"], 0, ["誰（小魚在）＋怎樣的（清澈的）＋地方（河水裡）＋動作（游來游去）。", "小魚在＋清澈的＋河水裡＋游來游去。", "正確順序是「③②④①」。"]],
+          ["「下課鐘聲響了，同學們（　）走出課室。」括號裡填什麼？", ["排隊", "睡覺", "洗澡", "煮飯"], 0, ["在學校裡走出課室要遵守秩序。", "一個跟著一個整齊地走，叫做「排隊」。", "答案是「排隊」。"]],
+          ["下列哪一句是問句？", ["今天是星期幾？", "今天是星期三。", "今天真開心！", "星期天我們去郊遊。"], 0, ["問句的句尾一定有問號「？」。", "「星期幾」是在詢問日期。", "答案是「今天是星期幾？」。"]],
+          ["重組句子：①香甜的 ②吃著 ③小猴子 ④香蕉。正確順序是：", ["③②①④", "①④③②", "③①④②", "②③①④"], 0, ["誰（小猴子）＋動作（吃著）＋形容詞（香甜的）＋食物（香蕉）。", "小猴子＋吃著＋香甜的＋香蕉。", "正確順序是「③②①④」。"]],
+          ["「太陽公公露出了笑臉（　）大地一片光明（　）」依序填什麼標點？", ["，　。", "？　！", "！　？", "。　，"], 0, ["前半句說完停頓一下，後半句把整句話結束。", "前逗號、後句號。", "答案是「，　。」。"]],
+          ["「媽媽買了蘋果、橙子（　）香蕉。」括號裡填哪個字連接最後一項？", ["和", "在", "是", "嗎"], 0, ["列舉幾樣水果時，最後兩樣之間用連接詞。", "蘋果、橙子「和」香蕉。", "答案是「和」。"]],
+          ["重組句子：①愛護 ②我們 ③應該 ④小動物。正確順序是：", ["②③①④", "②①③④", "③②①④", "④③①②"], 0, ["誰（我們）＋助動詞（應該）＋動詞（愛護）＋對象（小動物）。", "我們＋應該＋愛護＋小動物。", "正確順序是「②③①④」。"]]
+        ]
+      }
+    ]
+  },
+  {
+    id: 'math',
+    name: '數學島',
+    icon: '🔢',
+    color: 0x38bdf8,
+    pos: { x: 6.5, z: -4.2 },
+    book: '現代小學數學 1下A、1下B',
+    ready: true,
+    levels: [
+      {
+        id: 'math_1',
+        num: 1,
+        title: '100 以內的數',
+        desc: '十位與個位、單雙數、順數倒數與數的大小',
+        stamp: { emoji: '🔢', name: '數字魔方郵票' },
+        tips: [
+          '兩位數左邊是「十位」（代表幾個十），右邊是「個位」（代表幾個一）。例如 47 有 4 個十和 7 個一。',
+          '個位數字是 1、3、5、7、9 的是「單數」；個位是 0、2、4、6、8 的是「雙數」。'
+        ],
+        questions: [
+          ["「4 個十和 7 個一」組成的數是多少？", ["47", "74", "407", "11"], 0, ["4 個十是 40，再加上 7 個一。", "十位寫 4，個位寫 7。", "40 + 7 = 47。"]],
+          ["在「68」這個數中，十位數字「6」代表多少？", ["60", "6", "68", "80"], 0, ["「6」在左邊的十位上，代表 6 個十。", "1 個十是 10，6 個十就是 60。", "答案是 60。"]],
+          ["下列哪一個數是「單數」？", ["53", "40", "68", "92"], 0, ["看每個數最右邊的「個位數字」。", "單數的個位是 1、3、5、7、9。", "53 的個位是 3，所以是單數。"]],
+          ["下列哪一個數是「雙數」？", ["76", "31", "45", "89"], 0, ["雙數可以兩個兩個剛好數完，個位是 0、2、4、6、8。", "檢查四個選項的個位數字：6、1、5、9。", "76 的個位是 6，所以是雙數。"]],
+          ["最大的兩位數是多少？", ["99", "100", "90", "10"], 0, ["兩位數只有十位和個位兩個數位，100 是三位數。", "十位和個位都放最大的數字 9。", "答案是 99。"]],
+          ["最小的兩位數是多少？", ["10", "11", "01", "99"], 0, ["兩位數的十位不能是 0，最小只能放 1。", "十位放 1，個位放最小的 0。", "答案是 10。"]],
+          ["比「59」多 1 的數是多少？", ["60", "58", "69", "50"], 0, ["順數時，59 的下一個數是多少？", "個位 9 加 1 滿十，向十位進 1（5 個十變成 6 個十）。", "59 + 1 = 60。"]],
+          ["比「80」少 1 的數是多少？", ["79", "81", "70", "89"], 0, ["倒數時，80 前面緊接著哪一個數？", "80 減去 1，十位變成 7，個位是 9。", "80 - 1 = 79。"]],
+          ["按規律填數：25、30、35、（　）、45。", ["40", "36", "38", "50"], 0, ["觀察相鄰兩個數：25 到 30 多了 5，30 到 35 也多了 5。", "這是「5 個一數」的順數。", "35 + 5 = 40。"]],
+          ["按規律填數：90、80、70、（　）、50。", ["60", "65", "75", "40"], 0, ["每次減少 10，是「10 個一數」的倒數。", "70 減去 10 是多少？", "答案是 60。"]],
+          ["「8 個十和 0 個一」是多少？", ["80", "8", "18", "88"], 0, ["十位是 8，個位是 0。", "8 個十就是 80。", "答案是 80。"]],
+          ["把「39、93、54、45」由大至小排列，排在第一個的是：", ["93", "54", "45", "39"], 0, ["比較兩位數大小，先看左邊的「十位數字」。", "十位分別是 3、9、5、4，最大的是 9。", "93 最大，排第一個。"]],
+          ["「72」讀作什麼？", ["七十二", "二十七", "七二", "七十零二"], 0, ["十位是 7 讀作「七十」，個位是 2 讀作「二」。", "合起來讀作「七十二」。", "答案是「七十二」。"]],
+          ["「六十五」寫作阿拉伯數字是多少？", ["65", "56", "605", "615"], 0, ["「六十」代表十位是 6，「五」代表個位是 5。", "十位寫 6，個位寫 5。", "答案是 65。"]],
+          ["在「31」和「40」之間，一共有多少個雙數？（不包括 31 和 40）", ["4 個", "5 個", "3 個", "9 個"], 0, ["先列出 31 和 40 之間的數：32, 33, 34, 35, 36, 37, 38, 39。", "從中找出雙數：32、34、36、38。", "一共有 4 個雙數。"]],
+          ["用數字卡「3」和「8」組成最大的兩位數，這個數是：", ["83", "38", "88", "33"], 0, ["要使兩位數最大，要把較大的數字放在「十位」。", "8 比 3 大，所以十位放 8，個位放 3。", "答案是 83。"]],
+          ["用數字卡「2」和「9」組成最小的兩位數，這個數是：", ["29", "92", "22", "99"], 0, ["要使兩位數最小，要把較小的數字放在「十位」。", "2 比 9 小，所以十位放 2，個位放 9。", "答案是 29。"]],
+          ["「55」這個數中，十位的 5 和個位的 5 相差多少？", ["45", "0", "50", "5"], 0, ["十位的 5 代表 50，個位的 5 代表 5。", "計算 50 減去 5。", "50 - 5 = 45。"]],
+          ["按規律填數：42、44、46、（　）、50。", ["48", "47", "49", "52"], 0, ["42 到 44 多了 2，這是「2 個一數」的雙數順數。", "46 加上 2 是多少？", "46 + 2 = 48。"]],
+          ["下列哪一個數最接近「70」？", ["69", "60", "75", "80"], 0, ["比較每個數與 70 相差多少。", "69 只比 70 少 1，相差最小。", "答案是 69。"]],
+          ["10 個十合起來是多少？", ["100", "10", "90", "110"], 0, ["10、20、30、40、50、60、70、80、90、100。", "10 個 10 就是一百。", "答案是 100。"]],
+          ["一個兩位數，個位是 4，十位比個位多 3，這個數是：", ["74", "47", "34", "43"], 0, ["先算出十位數字：個位是 4，十位比 4 多 3（4 + 3 = 7）。", "十位是 7，個位是 4。", "這個數是 74。"]],
+          ["一個兩位數，十位是 6，個位比十位少 4，這個數是：", ["62", "26", "64", "46"], 0, ["先算出個位數字：十位是 6，個位比 6 少 4（6 - 4 = 2）。", "十位是 6，個位是 2。", "這個數是 62。"]],
+          ["在 50 至 60 之間（包括 50 和 60），個位是 5 的數有幾個？", ["1 個", "2 個", "5 個", "0 個"], 0, ["50 到 60 之間的數有 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60。", "只有 55 的個位數字是 5。", "答案是 1 個。"]],
+          ["哪一個數比 64 大，又比 70 小，而且是單數？", ["67", "66", "63", "71"], 0, ["比 64 大又比 70 小的數有：65、66、67、68、69。", "選項中在這個範圍內的有 66 和 67，其中 67 是單數。", "答案是 67。"]],
+          ["有 36 粒糖果，每 10 粒裝成一袋，最多可以裝滿多少袋？", ["3 袋", "6 袋", "4 袋", "36 袋"], 0, ["36 裡面有 3 個十和 6 個一。", "3 個十可以裝滿 3 袋，剩下的 6 粒不夠裝滿一袋。", "答案是 3 袋。"]],
+          ["按倒數規律填數：63、61、59、（　）、55。", ["57", "58", "56", "60"], 0, ["63 到 61 少了 2，61 到 59 少了 2。", "每次減少 2，計算 59 - 2。", "59 - 2 = 57。"]],
+          ["「9 個十和 9 個一」再加 1 是多少？", ["100", "99", "90", "10"], 0, ["9 個十和 9 個一是 99。", "99 再加 1 就是 100。", "答案是 100。"]],
+          ["下列哪一組數是按「由小至大」排列的？", ["28, 41, 65, 80", "80, 65, 41, 28", "41, 28, 65, 80", "28, 65, 41, 80"], 0, ["由小至大就是越往右邊數字越大。", "看十位數字：2 < 4 < 6 < 8。", "答案是 28, 41, 65, 80。"]],
+          ["小華排隊買票，他前面有 14 人，後面有 5 人，這條隊伍共有多少人？", ["20 人", "19 人", "18 人", "21 人"], 0, ["別忘了把「小華自己」也算進去！", "前面 14 人 ＋ 小華 1 人 ＋ 後面 5 人。", "14 + 1 + 5 = 20 人。"]]
+        ]
+      },
+      {
+        id: 'math_2',
+        num: 2,
+        title: '兩位數加減法',
+        desc: '兩位數進位加法、借位減法與生活應用題',
+        stamp: { emoji: '🧮', name: '算盤神童郵票' },
+        tips: [
+          '計算兩位數加減法時，「個位對個位，十位對十位」，從個位開始算起！',
+          '加法個位滿 10 要向十位進 1；減法個位不夠減時，要向十位借 1 當作 10 再減。'
+        ],
+        questions: [
+          ["24 + 13 = ？", ["37", "31", "47", "27"], 0, ["個位加個位：4 + 3 = 7；十位加十位：20 + 10 = 30。", "30 + 7 = 37。", "答案是 37。"]],
+          ["35 + 24 = ？", ["59", "51", "69", "49"], 0, ["個位 5 + 4 = 9，十位 3 + 2 = 5。", "不進位加法，直接把十位和個位合起來。", "答案是 59。"]],
+          ["28 + 15 = ？", ["43", "33", "42", "313"], 0, ["個位 8 + 5 = 13，個位寫 3，向十位進 1。", "十位 2 + 1 再加進位的 1，等於 4。", "28 + 15 = 43。"]],
+          ["46 + 27 = ？", ["73", "63", "72", "613"], 0, ["個位 6 + 7 = 13，向十位進 1。", "十位 4 + 2 + 1 = 7。", "46 + 27 = 73。"]],
+          ["59 + 8 = ？", ["67", "66", "57", "77"], 0, ["把 8 分成 1 和 7，先算 59 + 1 = 60。", "60 再加上剩下的 7。", "59 + 8 = 67。"]],
+          ["48 - 15 = ？", ["33", "32", "43", "63"], 0, ["個位 8 - 5 = 3，十位 4 - 1 = 3。", "十位是 3，個位是 3。", "48 - 15 = 33。"]],
+          ["67 - 24 = ？", ["43", "44", "33", "83"], 0, ["個位 7 - 4 = 3，十位 6 - 2 = 4。", "40 + 3 = 43。", "答案是 43。"]],
+          ["52 - 18 = ？", ["34", "44", "36", "46"], 0, ["個位 2 減 8 不夠減，向十位的 5 借 1 當 10，變成 12 - 8 = 4。", "十位的 5 被借走 1 剩下 4，4 - 1 = 3。", "52 - 18 = 34。"]],
+          ["70 - 24 = ？", ["46", "56", "54", "44"], 0, ["個位 0 減 4 不夠減，向十位借 1 變成 10 - 4 = 6。", "十位的 7 被借走 1 剩下 6，6 - 2 = 4。", "70 - 24 = 46。"]],
+          ["63 - 9 = ？", ["54", "64", "56", "72"], 0, ["個位 3 減 9 不夠減，向十位借 1 變成 13 - 9 = 4。", "十位的 6 被借走 1 剩下 5。", "63 - 9 = 54。"]],
+          ["書架上原有 32 本圖書，老師又放了 19 本上去，現在共有多少本？", ["51 本", "41 本", "13 本", "52 本"], 0, ["求「共有多少本」，要把原來的和新增的加起來：32 + 19。", "個位 2 + 9 = 11，向十位進 1；十位 3 + 1 + 1 = 5。", "32 + 19 = 51 本。"]],
+          ["一盒草莓有 45 粒，全家人吃去了 18 粒，還剩下多少粒？", ["27 粒", "37 粒", "33 粒", "63 粒"], 0, ["求「還剩下多少」，要用減法：45 - 18。", "個位 15 - 8 = 7，十位 3 - 1 = 2。", "45 - 18 = 27 粒。"]],
+          ["小美有 26 張貼紙，小明有 40 張貼紙，小明比小美多幾張？", ["14 張", "24 張", "66 張", "16 張"], 0, ["比較兩個人相差多少，用大數減小數：40 - 26。", "個位 10 - 6 = 4，十位 3 - 2 = 1。", "40 - 26 = 14 張。"]],
+          ["巴士上原有 38 名乘客，到站後有 12 人下車，又有 9 人上車，現在車上有多少人？", ["35 人", "26 人", "47 人", "17 人"], 0, ["先算下車後剩下的人數：38 - 12 = 26 人。", "再加上上車的 9 人：26 + 9。", "26 + 9 = 35 人。"]],
+          ["37 + （　） = 60，括號裡應該填多少？", ["23", "33", "27", "97"], 0, ["想知道 37 加多少等於 60，可以用 60 - 37 來算。", "個位 10 - 7 = 3，十位 5 - 3 = 2。", "答案是 23。"]],
+          ["（　） - 16 = 28，括號裡應該填多少？", ["44", "12", "34", "42"], 0, ["被減數減去 16 剩下 28，把 28 和 16 加起來就能找回原來的數。", "計算 28 + 16：個位 8 + 6 = 14，十位 2 + 1 + 1 = 4。", "答案是 44。"]],
+          ["紅花有 29 朵，黃花比紅花多 15 朵，黃花有多少朵？", ["44 朵", "14 朵", "34 朵", "45 朵"], 0, ["黃花比紅花「多」15 朵，所以要用加法：29 + 15。", "個位 9 + 5 = 14，十位 2 + 1 + 1 = 4。", "29 + 15 = 44 朵。"]],
+          ["哥哥今年 14 歲，爸爸比哥哥大 28 歲，爸爸今年多少歲？", ["42 歲", "32 歲", "14 歲", "41 歲"], 0, ["爸爸比哥哥大 28 歲，用哥哥的歲數加上 28：14 + 28。", "個位 4 + 8 = 12，十位 1 + 2 + 1 = 4。", "14 + 28 = 42 歲。"]],
+          ["81 - 35 = ？", ["46", "56", "54", "44"], 0, ["個位 1 減 5 不夠減，借 1 變成 11 - 5 = 6。", "十位 8 被借走 1 剩 7，7 - 3 = 4。", "81 - 35 = 46。"]],
+          ["19 + 19 = ？", ["38", "28", "39", "40"], 0, ["19 接近 20，可以先算 20 + 20 = 40。", "因為兩個數都多算了 1，所以 40 再減去 2。", "19 + 19 = 38。"]],
+          ["100 - 45 = ？", ["55", "65", "54", "45"], 0, ["把 100 看成 90 + 10，個位 10 - 5 = 5，十位 9 - 4 = 5。", "55 + 45 正好等於 100。", "100 - 45 = 55。"]],
+          ["動物園裡有 25 隻猴子，松鼠比猴子少 8 隻，松鼠有多少隻？", ["17 隻", "33 隻", "23 隻", "18 隻"], 0, ["松鼠比猴子「少」8 隻，用減法：25 - 8。", "個位 15 - 8 = 7，十位剩 1。", "25 - 8 = 17 隻。"]],
+          ["16 + 24 + 15 = ？", ["55", "45", "50", "65"], 0, ["先算前兩個數：16 + 24 正好湊成整十數 40。", "再用 40 加上 15。", "40 + 15 = 55。"]],
+          ["64 - 29 = ？", ["35", "45", "37", "47"], 0, ["個位 14 - 9 = 5，十位 5 - 2 = 3。", "30 + 5 = 35。", "答案是 35。"]],
+          ["一班有男生 18 人，女生 17 人，一班共有學生多少人？", ["35 人", "25 人", "36 人", "34 人"], 0, ["把男生和女生人數加起來：18 + 17。", "個位 8 + 7 = 15，十位 1 + 1 + 1 = 3。", "18 + 17 = 35 人。"]],
+          ["92 - 47 = ？", ["45", "55", "47", "57"], 0, ["個位 12 - 7 = 5，十位 8 - 4 = 4。", "40 + 5 = 45。", "答案是 45。"]],
+          ["38 + 44 = ？", ["82", "72", "84", "74"], 0, ["個位 8 + 4 = 12，向十位進 1。", "十位 3 + 4 + 1 = 8。", "38 + 44 = 82。"]],
+          ["媽媽買了 50 個餃子，午餐煮了 26 個，還剩多少個沒有煮？", ["24 個", "34 個", "26 個", "76 個"], 0, ["用總數減去已煮的數量：50 - 26。", "個位 10 - 6 = 4，十位 4 - 2 = 2。", "50 - 26 = 24 個。"]],
+          ["56 + 17 = ？", ["73", "63", "71", "83"], 0, ["個位 6 + 7 = 13，十位 5 + 1 + 1 = 7。", "70 + 3 = 73。", "答案是 73。"]],
+          ["74 - 38 = ？", ["36", "46", "34", "44"], 0, ["個位 14 - 8 = 6，十位 6 - 3 = 3。", "30 + 6 = 36。", "答案是 36。"]]
+        ]
+      },
+      {
+        id: 'math_3',
+        num: 3,
+        title: '香港的貨幣',
+        desc: '認識香港硬幣與紙幣、幣值換算及購物找贖',
+        stamp: { emoji: '🪙', name: '紫荊金幣郵票' },
+        tips: [
+          '香港貨幣單位有「元」和「毫」，1 元 = 10 毫（兩個 5 毫硬幣等於 1 元）。',
+          '購物找贖時，用「付出的錢 － 貨品價錢 ＝ 找回的錢」。'
+        ],
+        questions: [
+          ["1 元等於多少毫？", ["10 毫", "100 毫", "5 毫", "2 毫"], 0, ["香港貨幣中，10 個 1 毫合起來就是 1 元。", "1 元 ＝ 10 毫。", "答案是 10 毫。"]],
+          ["1 個 5 元硬幣可以換多少個 1 元硬幣？", ["5 個", "2 個", "10 個", "1 個"], 0, ["5 元裡面有 5 個 1 元。", "1 + 1 + 1 + 1 + 1 = 5。", "答案是 5 個。"]],
+          ["1 張 10 元紙幣可以換多少個 2 元硬幣？", ["5 個", "2 個", "10 個", "4 個"], 0, ["2 個一數，數到 10：2、4、6、8、10。", "一共數了 5 次，所以是 5 個 2 元。", "答案是 5 個。"]],
+          ["2 個 5 毫硬幣合起來是多少錢？", ["1 元", "5 毫", "10 元", "2 元"], 0, ["5 毫 ＋ 5 毫 ＝ 10 毫。", "因為 10 毫等於 1 元。", "答案是 1 元。"]],
+          ["錢包裡有 1 個 5 元、1 個 2 元和 1 個 1 元硬幣，共有多少錢？", ["8 元", "7 元", "9 元", "6 元"], 0, ["把三個硬幣的面值加起來：5 + 2 + 1。", "5 + 2 = 7，再加 1 等於 8。", "共有 8 元。"]],
+          ["一支鉛筆售 3 元，一塊橡皮擦售 2 元，買這兩樣文具共需多少錢？", ["5 元", "6 元", "1 元", "4 元"], 0, ["把兩樣文具的價錢加起來：3 + 2。", "3 + 2 = 5。", "共需 5 元。"]],
+          ["一本故事書售 14 元，小明付了 1 張 20 元紙幣，應找回多少錢？", ["6 元", "16 元", "4 元", "14 元"], 0, ["用付出的 20 元減去書價 14 元：20 - 14。", "20 減 10 剩 10，再減 4 剩 6。", "應找回 6 元。"]],
+          ["下列哪一個「不是」香港流通的硬幣面值？", ["3 元", "2 元", "5 元", "10 元"], 0, ["香港硬幣有：1毫、2毫、5毫、1元、2元、5元、10元。", "香港沒有發行過「3 元」硬幣。", "答案是 3 元。"]],
+          ["1 張 50 元紙幣可以換多少張 10 元紙幣？", ["5 張", "2 張", "10 張", "50 張"], 0, ["10、20、30、40、50，一共 5 個十。", "50 裡面有 5 個 10。", "答案是 5 張。"]],
+          ["1 張 20 元紙幣可以換多少個 5 元硬幣？", ["4 個", "5 個", "2 個", "10 個"], 0, ["5 個一數，數到 20：5、10、15、20。", "一共數了 4 次。", "答案是 4 個。"]],
+          ["小美有 1 張 10 元和 3 個 2 元硬幣，她共有多少錢？", ["16 元", "12 元", "13 元", "15 元"], 0, ["先算 3 個 2 元是多少：2 + 2 + 2 = 6 元。", "再加上 10 元紙幣：10 + 6 = 16 元。", "共有 16 元。"]],
+          ["一盒牛奶售 6 元 5 毫，買兩盒相同的牛奶共需多少錢？", ["13 元", "12 元 5 毫", "12 元", "14 元"], 0, ["先算元：6 元 + 6 元 = 12 元；再算毫：5 毫 + 5 毫 = 10 毫（即 1 元）。", "12 元 + 1 元 = 13 元。", "共需 13 元。"]],
+          ["香港現時流通的 10 元貨幣，形狀或材質有什麼特別？", ["既有紫色塑膠鈔票，也有雙色硬幣", "只有黃色硬幣", "只有綠色紙幣", "只有 5 元沒有 10 元"], 0, ["香港的 10 元既有紫色的塑膠紙幣，也有外銀內金的 10 元硬幣。", "兩種都是香港合法的 10 元貨幣。", "答案是第一項。"]],
+          ["一個麵包售 8 元，哥哥只有 1 個 5 元硬幣，還欠多少錢才夠買？", ["3 元", "2 元", "13 元", "4 元"], 0, ["用麵包價錢減去已有的錢：8 - 5。", "8 - 5 = 3。", "還欠 3 元。"]],
+          ["5 個 2 毫硬幣合起來等於多少元？", ["1 元", "2 元", "5 元", "10 元"], 0, ["2 毫 ＋ 2 毫 ＋ 2 毫 ＋ 2 毫 ＋ 2 毫 ＝ 10 毫。", "10 毫等於 1 元。", "答案是 1 元。"]],
+          ["一包餅乾售 12 元，一杯果汁售 9 元，買這兩樣食物共需多少錢？", ["21 元", "19 元", "20 元", "3 元"], 0, ["把餅乾和果汁的價錢加起來：12 + 9。", "12 + 8 = 20，再加 1 等於 21。", "共需 21 元。"]],
+          ["爸爸買報紙花了 7 元，付給店員 1 張 10 元紙幣，應找回多少錢？", ["3 元", "17 元", "2 元", "4 元"], 0, ["10 - 7 = ？", "7 和 3 湊成 10。", "應找回 3 元。"]],
+          ["下列哪一組硬幣合起來「剛好是 4 元 5 毫」？", ["2 個 2 元 ＋ 1 個 5 毫", "1 個 5 元 － 5 毫", "4 個 1 元 ＋ 1 個 2 毫", "2 個 1 元 ＋ 5 個 5 毫"], 0, ["2 個 2 元是 4 元，再加上 1 個 5 毫。", "4 元 ＋ 5 毫 ＝ 4 元 5 毫。", "答案是第一項。"]],
+          ["1 張 100 元紙幣可以換多少張 20 元紙幣？", ["5 張", "2 張", "10 張", "4 張"], 0, ["20、40、60、80、100，一共 5 張。", "20 × 5 = 100。", "答案是 5 張。"]],
+          ["一個玩具車售 35 元，弟弟儲了 28 元，他還差多少錢？", ["7 元", "17 元", "63 元", "8 元"], 0, ["用玩具車價錢減去已儲的錢：35 - 28。", "28 再加 2 是 30，再加 5 是 35，一共差 7 元。", "還差 7 元。"]],
+          ["2 個 10 元硬幣和 3 個 5 元硬幣，合起來共有多少錢？", ["35 元", "25 元", "15 元", "30 元"], 0, ["2 個 10 元是 20 元；3 個 5 元是 15 元。", "20 + 15 = 35 元。", "共有 35 元。"]],
+          ["香港最小面值的硬幣是多少？", ["1 毫", "1 元", "5 毫", "1 仙"], 0, ["香港現在最小面值的硬幣是 1 毫（古銅色圓形硬幣）。", "10 個 1 毫等於 1 元。", "答案是 1 毫。"]],
+          ["一本練習簿售 4 元 5 毫，付出 5 元硬幣一個，應找回多少錢？", ["5 毫", "1 元 5 毫", "1 元", "2 毫"], 0, ["5 元等於 4 元 10 毫，減去 4 元 5 毫。", "4 元 5 毫再加 5 毫就是 5 元。", "應找回 5 毫。"]],
+          ["買一張兒童八達通卡需付按金 50 元，媽媽付了 100 元紙幣，應找回多少？", ["50 元", "150 元", "20 元", "40 元"], 0, ["100 - 50 = ？", "兩個 50 元就是 100 元。", "應找回 50 元。"]],
+          ["一個蘋果售 4 元，16 元最多可以買多少個這樣的蘋果？", ["4 個", "3 個", "5 個", "6 個"], 0, ["4 個一數，數到 16：4、8、12、16。", "一共數了 4 次。", "最多可以買 4 個。"]],
+          ["錢箱裡有 4 個 5 毫硬幣，它們一共值多少錢？", ["2 元", "4 元", "20 元", "1 元"], 0, ["每 2 個 5 毫是 1 元，4 個 5 毫有兩組 1 元。", "5 毫 × 4 ＝ 20 毫 ＝ 2 元。", "一共值 2 元。"]],
+          ["一支雪條售 7 元 5 毫，一包紙巾售 2 元 5 毫，合共多少錢？", ["10 元", "9 元 5 毫", "9 元", "11 元"], 0, ["先算毫：5 毫 + 5 毫 = 1 元；再算元：7 + 2 + 1 = 10 元。", "合共 10 元。", "答案是 10 元。"]],
+          ["下列哪一種付款方法「剛好可以」支付 18 元？", ["1 張 10 元 ＋ 1 個 5 元 ＋ 1 個 2 元 ＋ 1 個 1 元", "1 張 20 元", "3 個 5 元 ＋ 1 個 2 元", "2 張 10 元"], 0, ["計算第一組：10 + 5 + 2 + 1 = 18 元。", "題目要求「剛好」支付 18 元（不需找贖）。", "答案是第一項。"]],
+          ["小華有 30 元，買文具用了 16 元，他還剩下多少錢？", ["14 元", "24 元", "16 元", "46 元"], 0, ["30 - 16 = ？", "個位 10 - 6 = 4，十位 2 - 1 = 1。", "還剩下 14 元。"]],
+          ["1 張 50 元紙幣，等於 1 張 20 元紙幣加上多少張 10 元紙幣？", ["3 張", "2 張", "4 張", "5 張"], 0, ["50 元減去 20 元，還差 30 元。", "30 元需要 3 張 10 元紙幣。", "答案是 3 張。"]]
+        ]
+      },
+      {
+        id: 'math_4',
+        num: 4,
+        title: '時間、長度與圖形',
+        desc: '正點與半點鐘面、厘米量度與基本平面圖形',
+        stamp: { emoji: '⏰', name: '時光羅盤郵票' },
+        tips: [
+          '時鐘上短針是「時針」，長針是「分針」。分針指著 12 是「正點」；指著 6 是「半點」（看時針剛走過哪個數字）。',
+          '用直尺量度長度時，物件的一端要對準「0」刻度；標準長度單位是「厘米（cm）」。'
+        ],
+        questions: [
+          ["時鐘上，分針指著 12，時針指著 8，現在是什麼時間？", ["8 時", "12 時", "8 時半", "6 時"], 0, ["分針指著 12 代表「正點」。", "時針指著 8，所以是 8 時正。", "答案是 8 時。"]],
+          ["時鐘上，分針指著 6，時針指在 3 和 4 的中間，現在是什麼時間？", ["3 時半", "4 時半", "6 時", "3 時"], 0, ["分針指著 6 代表「半點」。", "時針剛走過 3，還沒到 4，所以是 3 時半。", "答案是 3 時半。"]],
+          ["早上 7 時半上學，經過 1 小時後是什麼時間？", ["8 時半", "7 時", "8 時", "9 時半"], 0, ["經過 1 小時，時針往前走 1 格，分針位置不變。", "7 時半再過 1 小時就是 8 時半。", "答案是 8 時半。"]],
+          ["下午 2 時開始上音樂課，經過半小時後下課，下課是什麼時間？", ["2 時半", "3 時", "1 時半", "2 時"], 0, ["2 時正再過半小時（30 分鐘）。", "分針從 12 走到 6，變成 2 時半。", "答案是 2 時半。"]],
+          ["一星期有多少天？", ["7 天", "5 天", "10 天", "12 天"], 0, ["星期一、二、三、四、五、六、日。", "數一數一共有幾天。", "答案是 7 天。"]],
+          ["一年有多少個月？", ["12 個月", "10 個月", "7 個月", "24 個月"], 0, ["從一月數到十二月。", "鐘面上的數字剛好和一年月份數相同。", "答案是 12 個月。"]],
+          ["量度一支鉛筆的長度，最適合用哪一個長度單位？", ["厘米（cm）", "公里（km）", "公斤（kg）", "小時"], 0, ["鉛筆不長，可以用學生直尺量度。", "直尺上每一大格的單位是「厘米」。", "答案是厘米（cm）。"]],
+          ["用直尺量度橡皮擦，一端對準刻度「0」，另一端對準刻度「4」，橡皮擦長多少？", ["4 厘米", "5 厘米", "0 厘米", "3 厘米"], 0, ["從 0 開始量度，另一端指著幾就是幾厘米。", "4 - 0 = 4。", "答案是 4 厘米。"]],
+          ["一枝蠟筆的左端對準直尺刻度「2」，右端對準刻度「9」，這枝蠟筆長多少？", ["7 厘米", "9 厘米", "11 厘米", "2 厘米"], 0, ["不是從 0 開始量度時，要用大刻度減小刻度：9 - 2。", "9 - 2 = 7。", "這枝蠟筆長 7 厘米。"]],
+          ["三角形有多少條邊和多少個角？", ["3 條邊、3 個角", "4 條邊、4 個角", "3 條邊、4 個角", "沒有邊和角"], 0, ["三角板就是三角形。", "名稱裡已經告訴你有「三」個角和三條邊。", "答案是 3 條邊、3 個角。"]],
+          ["正方形的 4 條邊有什麼特點？", ["4 條邊一樣長", "對邊相等，鄰邊不同", "只有 3 條邊", "邊是彎曲的"], 0, ["正方形四四方方，每一條邊長度都完全相同。", "這是正方形與長方形最大的分別。", "答案是 4 條邊一樣長。"]],
+          ["下列哪一種物品的面是「圓形」的？", ["1 元硬幣", "課本封面", "三角尺", "門板"], 0, ["圓形是由一條封閉的曲線圍成的，沒有尖角。", "硬幣的形狀圓圓的。", "答案是 1 元硬幣。"]],
+          ["分針指著 6，時針指在 11 和 12 中間，現在是什麼時間？", ["11 時半", "12 時半", "6 時", "11 時"], 0, ["時針剛走過 11，還沒到達 12。", "分針指著 6 是半點。", "答案是 11 時半。"]],
+          ["時針和分針都指著 12，現在是什麼時間？", ["12 時", "6 時", "12 時半", "1 時"], 0, ["兩根針重疊一起指著正上方 12。", "中午 12 時或午夜 12 時。", "答案是 12 時。"]],
+          ["今天是星期四，明天是星期幾？", ["星期五", "星期三", "星期六", "星期日"], 0, ["星期四的下一天。", "一、二、三、四、五。", "答案是星期五。"]],
+          ["今天是星期一，昨天是星期幾？", ["星期日", "星期二", "星期六", "星期五"], 0, ["星期一的前一天是周末的最後一天。", "星期日過完就是星期一。", "答案是星期日。"]],
+          ["紅繩長 15 厘米，藍繩長 22 厘米，兩條繩子相差多少厘米？", ["7 厘米", "37 厘米", "8 厘米", "6 厘米"], 0, ["比較長短相差多少，用較長的減去較短的：22 - 15。", "22 - 15 = 7。", "相差 7 厘米。"]],
+          ["下列哪一樣物件最長？", ["課室的黑板", "數學課本", "新鉛筆", "橡皮擦"], 0, ["比較四樣物件在現實生活中的實際長度。", "黑板掛在牆上，比書本和文具長得多。", "答案是課室的黑板。"]],
+          ["用 2 個完全相同的正方形，可以拼出一個什麼圖形？", ["長方形", "圓形", "三角形", "五邊形"], 0, ["把兩個正方形左右並排拼在一起。", "左右變長了，上下不變，變成一個長方形。", "答案是長方形。"]],
+          ["時鐘上，分針走一圈，時針會走多少大格？", ["1 大格（1 小時）", "12 大格", "6 大格", "半大格"], 0, ["分針走一圈是 60 分鐘，也就是 1 小時。", "1 小時時針會從一個數字走到下一個數字（1 大格）。", "答案是 1 大格（1 小時）。"]],
+          ["小明晚上 9 時睡覺，早上 7 時起床，他一共睡了多少小時？", ["10 小時", "2 小時", "9 小時", "8 小時"], 0, ["晚上 9 時到午夜 12 時是 3 小時。", "午夜 12 時到早上 7 時是 7 小時，3 + 7 = 10。", "一共睡了 10 小時。"]],
+          ["長方形有多少條邊？", ["4 條邊", "3 條邊", "5 條邊", "6 條邊"], 0, ["長方形和正方形一樣，都是四邊形。", "上下兩條長邊，左右兩條短邊，共 4 條。", "答案是 4 條邊。"]],
+          ["一條絲帶長 30 厘米，剪去 12 厘米做蝴蝶結，還剩下多少厘米？", ["18 厘米", "42 厘米", "28 厘米", "22 厘米"], 0, ["剪去就是減少，用減法：30 - 12。", "30 - 10 = 20，再減 2 = 18。", "還剩下 18 厘米。"]],
+          ["時鐘上，時針指在 9 和 10 中間，分針指著 6，這是幾時幾分？", ["9 時 30 分（9 時半）", "10 時 30 分", "9 時 06 分", "6 時 45 分"], 0, ["9 時半也可以說成 9 時 30 分。", "因為半小時就是 30 分鐘。", "答案是 9 時 30 分（9 時半）。"]],
+          ["下列哪一個圖形「沒有」直直的邊？", ["圓形", "正方形", "長方形", "三角形"], 0, ["圓形的邊是圓滑彎曲的。", "正方形、長方形和三角形都有直線邊。", "答案是圓形。"]],
+          ["一隻手掌的闊度大約是多少？", ["7 厘米", "70 厘米", "1 厘米", "100 厘米"], 0, ["小一小朋友的手掌大約像半把短直尺那麼闊。", "大約 6 至 8 厘米左右。", "答案是 7 厘米。"]],
+          ["從 4 時正到 6 時半，一共經過了多長時間？", ["2 小時半", "2 小時", "1 小時半", "3 小時"], 0, ["4 時到 6 時是 2 小時。", "6 時再到 6 時半又多了半小時。", "一共經過了 2 小時半。"]],
+          ["七巧板一共有多少塊板？", ["7 塊", "5 塊", "6 塊", "8 塊"], 0, ["名字就叫「七」巧板。", "由 5 個三角形、1 個正方形和 1 個平行四邊形組成，共 7 塊。", "答案是 7 塊。"]],
+          ["把一條 16 厘米長的繩子對摺成兩等份，每份長多少厘米？", ["8 厘米", "16 厘米", "4 厘米", "32 厘米"], 0, ["對摺就是平均分成 2 段一樣長的繩子。", "8 + 8 = 16。", "每份長 8 厘米。"]],
+          ["時鐘上，分針指著 12，時針指著 1，再過 2 小時是幾時？", ["3 時", "1 時", "2 時", "11 時"], 0, ["現在是 1 時正。", "1 + 2 = 3。", "再過 2 小時是 3 時。"]]
+        ]
+      }
+    ]
+  },
+  {
+    id: 'eng',
+    name: '英文島',
+    icon: '🔤',
+    color: 0xfbbf24,
+    pos: { x: 8.2, z: 3.5 },
+    book: 'Primary Longman Elect 1B',
+    ready: false,
+    levels: [
+      { id: 'eng_1', num: 1, title: 'Animals & Toys', desc: 'This is / These are 單複數句型（待擴充題庫）', stamp: { emoji: '🦁', name: '叢林獅王郵票' } },
+      { id: 'eng_2', num: 2, title: 'Body & Descriptions', desc: 'He/She has 身體特徵描寫（待擴充題庫）', stamp: { emoji: '🤖', name: '百變機器人郵票' } },
+      { id: 'eng_3', num: 3, title: 'Prepositions 位置詞', desc: 'in / on / under / near 介詞（待擴充題庫）', stamp: { emoji: '🧭', name: '尋寶方位郵票' } },
+      { id: 'eng_4', num: 4, title: 'Actions & Can/Can\'t', desc: '動詞配對與能力問答（待擴充題庫）', stamp: { emoji: '🦅', name: '飛翔雄鷹郵票' } }
+    ]
+  },
+  {
+    id: 'hum',
+    name: '人文島',
+    icon: '🏡',
+    color: 0x34d399,
+    pos: { x: -8.2, z: 3.5 },
+    book: '今日人文 1下《我愛我家》',
+    ready: false,
+    levels: [
+      { id: 'hum_1', num: 1, title: '家庭成員與稱謂', desc: '認識長輩親屬稱呼與輩分（待擴充題庫）', stamp: { emoji: '👨‍👩‍👧‍👦', name: '幸福全家福郵票' } },
+      { id: 'hum_2', num: 2, title: '分擔家務與自理', desc: '小一自理能力與愛護家人（待擴充題庫）', stamp: { emoji: '🧹', name: '家務小幫手郵票' } },
+      { id: 'hum_3', num: 3, title: '家居安全小衛士', desc: '防火防電與防滑防燙安全（待擴充題庫）', stamp: { emoji: '🛡️', name: '安全守護盾郵票' } },
+      { id: 'hum_4', num: 4, title: '鄰里與愛護社區', desc: '禮貌待人與社區公德心（待擴充題庫）', stamp: { emoji: '🏘️', name: '和諧社區郵票' } }
+    ]
+  },
+  {
+    id: 'sci',
+    name: '科學島',
+    icon: '🔬',
+    color: 0xa78bfa,
+    pos: { x: -3.8, z: 7.5 },
+    book: '科學新領域 1下',
+    ready: false,
+    levels: [
+      { id: 'sci_1', num: 1, title: '我們的五官感覺', desc: '眼耳口鼻舌的觀察與保護（待擴充題庫）', stamp: { emoji: '👁️', name: '奧秘放大鏡郵票' } },
+      { id: 'sci_2', num: 2, title: '物料的奇妙特性', desc: '軟硬、透光與吸水性測試（待擴充題庫）', stamp: { emoji: '🧪', name: '小小實驗瓶郵票' } },
+      { id: 'sci_3', num: 3, title: '浮與沉的奧秘', desc: '探索水中浮沉的科學現象（待擴充題庫）', stamp: { emoji: '⛵', name: '浮力小帆船郵票' } },
+      { id: 'sci_4', num: 4, title: '天氣變化與四季', desc: '春夏秋冬特徵與天氣現象（待擴充題庫）', stamp: { emoji: '🌈', name: '彩虹氣象站郵票' } }
+    ]
+  },
+  {
+    id: 'mus',
+    name: '音韻島',
+    icon: '🎵',
+    color: 0xf472b6,
+    pos: { x: 3.8, z: 7.5 },
+    book: '新編說好普通話 1下 ＋ 朗文音樂 1下',
+    ready: false,
+    levels: [
+      { id: 'mus_1', num: 1, title: '普通話聲母辨音', desc: 'b/p/m/f 與 d/t/n/l 發音（待擴充題庫）', stamp: { emoji: '🐼', name: '國寶熊貓郵票' } },
+      { id: 'mus_2', num: 2, title: '普通話生活詞彙', desc: '校園與家庭常用普通話（待擴充題庫）', stamp: { emoji: '🎙️', name: '小小播音員郵票' } },
+      { id: 'mus_3', num: 3, title: '敲擊樂器與音色', desc: '三角鐵、響板、鈴鼓與聲音高低（待擴充題庫）', stamp: { emoji: '🥁', name: '節奏小鼓手郵票' } },
+      { id: 'mus_4', num: 4, title: '基本節拍與符號', desc: '二拍子、三拍子與音樂記號（待擴充題庫）', stamp: { emoji: '🎼', name: '金色音符郵票' } }
+    ]
+  }
+];
+
+/* 預留外部題庫擴充掛載點（第二步、第三步貼上後自動合併） */
+window.EXTRA_QUESTION_BANKS = window.EXTRA_QUESTION_BANKS || {};
+
+/* ============================================================================
+   【音樂科擴充題庫】朗文音樂 1下（4關 × 30題 ＝ 120題）
+   請貼在 window.EXTRA_QUESTION_BANKS = window.EXTRA_QUESTION_BANKS || {}; 正下方
+   ============================================================================ */
+(function () {
+  const musIsland = ISLANDS_CONFIG.find(i => i.id === 'mus');
+  if (musIsland) {
+    musIsland.name = '音樂島';
+    musIsland.book = '朗文音樂 1下';
+    musIsland.ready = true;
+    musIsland.levels = [
+      {
+        id: 'mus_1',
+        num: 1,
+        title: '認識敲擊樂器與音色',
+        desc: '三角鐵、鈴鼓、響板、木魚與沙槌的演奏方法',
+        stamp: { emoji: '🥁', name: '節奏小鼓手郵票' },
+        tips: [
+          '金屬樂器（如三角鐵、鈸）聲音清脆響亮；木製樂器（如木魚、響板）聲音清脆短促。',
+          '演奏三角鐵時，要提著頂部的吊繩，千萬不要用手握住金屬框，否則聲音會悶住不響亮！'
+        ]
+      },
+      {
+        id: 'mus_2',
+        num: 2,
+        title: '基本節拍與節奏讀法',
+        desc: '認識拍子、ta / ti-ti 節奏與二拍子、三拍子強弱',
+        stamp: { emoji: '🎼', name: '金色音符郵票' },
+        tips: [
+          '四分音符（1拍）讀作「ta」，一對八分音符（共1拍）讀作「ti-ti」，二分音符（2拍）讀作「ta-a」。',
+          '二拍子強弱規律是「強、弱」（像踏步）；三拍子是「強、弱、弱」（像跳舞搖擺）。'
+        ]
+      },
+      {
+        id: 'mus_3',
+        num: 3,
+        title: '音高唱名與音樂對比',
+        desc: '唱名 do re mi fa sol、高低音、強弱與快慢對比',
+        stamp: { emoji: '🎹', name: '七彩琴鍵郵票' },
+        tips: [
+          '音階唱名由低至高是：do、re、mi、fa、sol、la、ti、do\'。',
+          '音樂符號「f」代表強音（大聲），「p」代表弱音（輕聲）。'
+        ]
+      },
+      {
+        id: 'mus_4',
+        num: 4,
+        title: '歌唱禮儀、中外樂器與兒歌',
+        desc: '正確歌唱姿勢、常見樂器初探與經典兒歌欣賞',
+        stamp: { emoji: '🎤', name: '小小歌唱家郵票' },
+        tips: [
+          '唱歌時身體要坐直或站直，用自然輕柔的聲音唱，不要大聲喊叫傷喉嚨。',
+          '唱國歌和校歌時要立正站好、目視前方，表現尊重和莊嚴的態度。'
+        ]
+      }
+    ];
+  }
+
+  window.EXTRA_QUESTION_BANKS.mus_1 = [
+    ["演奏「三角鐵」時，我們應該握住哪個位置？", ["頂部的吊繩", "三角鐵的金屬框", "用雙手抱住三角鐵", "放在桌子上敲"], 0, ["如果手碰到金屬部分，振動就會停止。", "三角鐵頂端通常綁著一條小繩子讓人提著。", "答案是「頂部的吊繩」。"]],
+    ["下列哪一種樂器是用「金屬」製成的？", ["三角鐵", "木魚", "響板", "雙響筒"], 0, ["敲擊時會發出清脆悠長的「叮——」聲。", "木魚、響板和雙響筒都是木頭做的。", "答案是「三角鐵」。"]],
+    ["「沙槌」裡面裝著小沙粒或珠子，我們應該怎樣演奏它？", ["用手搖動", "用鼓槌用力打", "用嘴巴吹氣", "用琴弓拉奏"], 0, ["搖一搖就會發出「沙沙」的聲音。", "沙槌沒有琴弦，也不用吹氣。", "答案是「用手搖動」。"]],
+    ["「響板」是怎樣發出清脆「嗒、嗒」聲的？", ["兩片木板互相拍擊", "用小鐵棒敲擊", "用手撥動琴弦", "用腳踩踏板"], 0, ["響板由兩片圓形的小木片連在一起。", "像拍手一樣讓兩片木板碰在一起。", "答案是「兩片木板互相拍擊」。"]],
+    ["下列哪一種樂器既可以「用手拍擊」，也可以「搖動」發聲？", ["鈴鼓", "木魚", "三角鐵", "大鼓"], 0, ["它的鼓邊圍著一圈金屬小鈴片。", "拍鼓面會響，搖動時小鈴片也會「沙沙」響。", "答案是「鈴鼓」。"]],
+    ["「木魚」是用什麼材料製成的？", ["木頭", "塑膠", "玻璃", "鐵片"], 0, ["名稱裡已經有「木」字了。", "木頭挖空後，敲擊會發出「卜、卜」聲。", "答案是「木頭」。"]],
+    ["「雙響筒」的兩端長短不同，敲擊兩端會發出什麼效果？", ["一端聲音較高，一端聲音較低", "兩端聲音完全一樣", "一端會發光", "一端完全沒有聲音"], 0, ["長短不同的木筒振動快慢不同。", "較短的一端聲音較高，較長的一端聲音較低。", "答案是第一項。"]],
+    ["「串鈴（手鈴）」搖動時發出的聲音，最常讓人聯想到什麼節日？", ["聖誕節", "端午節", "中秋節", "重陽節"], 0, ["聖誕老人坐雪橇時，馴鹿身上掛著的鈴鐺聲。", "《Jingle Bells》這首歌就常用到串鈴。", "答案是「聖誕節」。"]],
+    ["兩片圓形銅片互相撞擊，發出非常響亮「鏘——」聲的樂器是：", ["鈸", "響板", "木魚", "沙槌"], 0, ["樂隊進行曲或舞獅時常常用到它。", "它是兩片圓圓亮亮的金屬片。", "答案是「鈸」。"]],
+    ["演奏「木琴」時，敲擊「較短」的琴鍵和「較長」的琴鍵，哪一個聲音較高？", ["較短的琴鍵聲音較高", "較長的琴鍵聲音較高", "兩個一樣高", "木琴沒有高低音"], 0, ["記住小口訣：「短高長低」。", "越短的琴鍵振動越快，聲音就越尖越高。", "答案是「較短的琴鍵聲音較高」。"]],
+    ["下列哪一種樂器的聲音「最清脆悠長」，敲一下可以響很久？", ["三角鐵", "響板", "木魚", "沙槌"], 0, ["金屬樂器振動時間比木製樂器長。", "三角鐵敲一下會「叮——」響好幾秒。", "答案是「三角鐵」。"]],
+    ["演奏「大鼓」時，我們通常會用什麼工具敲擊鼓面？", ["鼓槌", "鐵棒", "琴弓", "手指甲"], 0, ["鼓槌前端有軟軟的槌頭，保護鼓面。", "敲鼓專用的棒子叫做「鼓槌」。", "答案是「鼓槌」。"]],
+    ["如果想模仿「小雨點滴答滴答」的聲音，選哪一種敲擊樂器最合適？", ["木魚或響板", "大鼓", "大鈸", "低音鑼"], 0, ["小雨點輕巧、短促。", "木魚和響板清脆短促的聲音最像雨點。", "答案是「木魚或響板」。"]],
+    ["如果想模仿「打雷轟隆隆」的聲音，選哪一種樂器最合適？", ["大鼓", "三角鐵", "串鈴", "響板"], 0, ["雷聲低沉又響亮。", "大鼓的鼓面大，敲起來聲音低沉震撼。", "答案是「大鼓」。"]],
+    ["如果想模仿「風吹樹葉沙沙響」的聲音，選哪一種樂器最合適？", ["沙槌", "三角鐵", "雙響筒", "大鈸"], 0, ["風吹樹葉是連續細碎的「沙沙」聲。", "輕輕搖動沙槌就會發出「沙沙」聲。", "答案是「沙槌」。"]],
+    ["下列哪一種「不是」敲擊樂器？", ["牧童笛", "鈴鼓", "木魚", "三角鐵"], 0, ["敲擊樂器是靠敲、打、拍、搖來發聲的。", "牧童笛需要用嘴巴吹氣才能發聲。", "答案是「牧童笛」。"]],
+    ["木魚的身體是實心的還是空心的？", ["空心的", "實心的", "裝滿水的", "裝滿沙子的"], 0, ["空心才能讓聲音在裡面產生共鳴。", "如果實心，敲起來就不會清脆響亮了。", "答案是「空心的」。"]],
+    ["在音樂室拿取敲擊樂器時，下列哪種行為最正確？", ["雙手輕拿輕放，愛護樂器", "把樂器當成玩具互相敲打", "用力把三角鐵摔在地上", "用腳踢大鼓"], 0, ["樂器很精密，摔壞了聲音就不準了。", "愛護公物，輕拿輕放最乖巧。", "答案是第一項。"]],
+    ["「刮葫（刮瓜）」表面有許多凹凸不平的橫紋，應該怎樣演奏？", ["用小木棒在橫紋上來回刮動", "用嘴巴吹", "用手捏", "放在地上踩"], 0, ["名字裡有個「刮」字。", "用木棒刮過橫紋會發出「喀啦喀啦」的聲音。", "答案是第一項。"]],
+    ["三角鐵有幾條邊和幾個角？", ["3 條邊、3 個角", "4 條邊、4 個角", "圓形沒有角", "5 條邊、5 個角"], 0, ["它的形狀就是一個三角形。", "其中一個角是開口沒有連起來的。", "答案是「3 條邊、3 個角」。"]],
+    ["老師舉起雙手握拳放在胸前，表示敲擊樂隊應該怎樣做？", ["停止演奏（安靜）", "越敲越大聲", "越敲越快", "站起來跳舞"], 0, ["指揮握拳代表把聲音「收起來」。", "看到握拳手勢要立刻停止敲擊。", "答案是「停止演奏（安靜）」。"]],
+    ["鐵琴（鋼片琴）的琴鍵是用什麼材料做的？", ["金屬片", "木頭片", "紙板", "布料"], 0, ["名字叫做「鐵琴」，音色比木琴更清亮。", "金屬琴片敲起來有叮叮噹噹的聲音。", "答案是「金屬片」。"]],
+    ["下列哪兩件樂器都屬於「木製敲擊樂器」？", ["木魚、響板", "三角鐵、鈸", "串鈴、鐵琴", "沙槌、鋼琴"], 0, ["觀察樂器的名稱和材質。", "木魚和響板都是用木頭做的。", "答案是「木魚、響板」。"]],
+    ["演奏鈴鼓時，用「手指輕彈」鼓邊和用「手掌拍擊」鼓心，哪一種聲音較輕柔？", ["手指輕彈鼓邊", "手掌用力拍擊鼓心", "一樣大聲", "都沒有聲音"], 0, ["手指用的力氣小，振動幅度小。", "輕輕彈擊會發出輕柔清脆的鈴聲。", "答案是「手指輕彈鼓邊」。"]],
+    ["「棒子（響棒 / Rhythm sticks）」通常是一對兩支木棒，怎樣演奏？", ["兩支木棒互相敲擊", "插在頭髮上", "用來畫畫", "放在耳朵旁邊搖"], 0, ["左右手各拿一支木棒。", "讓兩支木棒在胸前輕輕相碰。", "答案是「兩支木棒互相敲擊」。"]],
+    ["如果三角鐵敲完後想讓聲音立刻停下來，可以怎麼做？", ["用手輕輕握住三角鐵的金屬邊", "用力吹一口氣", "把三角鐵舉高", "閉上眼睛"], 0, ["手握住金屬框可以阻止它繼續振動。", "沒有振動就不會再發出聲音（這叫做「止音」）。", "答案是第一項。"]],
+    ["下列哪一種樂器適合模仿「小馬跑步」的蹄聲？", ["雙響筒或木魚", "大鈸", "三角鐵", "串鈴"], 0, ["馬蹄踩在石板路上會發出清脆有節奏的「咯噔、咯噔」聲。", "雙響筒高低交替敲擊最像馬蹄聲。", "答案是「雙響筒或木魚」。"]],
+    ["沙槌通常是一個人拿一隻還是一對（兩隻）演奏？", ["通常左右手各拿一隻（一對）", "必須三個人一起拿一隻", "用腳夾著", "只能用左手拿"], 0, ["左右手各拿一隻沙槌，可以輪流或一起搖動。", "一對沙槌演奏起來更有節奏感。", "答案是第一項。"]],
+    ["「小鼓（軍鼓）」的鼓底通常裝有響弦，敲擊時聲音有什麼特點？", ["清脆爽朗、有「沙沙」的顆粒感", "像小鳥唱歌", "像流水聲", "完全聽不見"], 0, ["小鼓常用在學校步操或進行曲中。", "聲音清脆有精神。", "答案是第一項。"]],
+    ["敲擊樂器合奏時，最重要的是什麼？", ["留心聽音樂和看老師指揮，整齊合作", "自己敲得越大聲越好", "只顧著看地上", "比誰敲得最快"], 0, ["合奏需要大家一起配合節拍。", "看指揮和聆聽同伴才能奏出好聽的音樂。", "答案是第一項。"]]
+  ];
+
+  window.EXTRA_QUESTION_BANKS.mus_2 = [
+    ["在音樂課上，一個「四分音符（♩）」佔 1 拍，我們通常讀作什麼？", ["ta", "ti-ti", "ta-a", "sh"], 0, ["一拍一個音，乾脆利落。", "柯達伊節奏讀法中，1 拍讀作「ta」。", "答案是「ta」。"]],
+    ["兩個連在一起的「八分音符（♫）」合共佔 1 拍，我們讀作什麼？", ["ti-ti", "ta", "ta-a-a-a", "sh"], 0, ["一拍裡面平均分成兩個半拍的音。", "兩個短音連在一起讀作「ti-ti」。", "答案是「ti-ti」。"]],
+    ["一個「二分音符（𝅗𝅥）」佔 2 拍，我們應該讀作什麼？", ["ta-a", "ta", "ti-ti", "sh"], 0, ["聲音要延長兩拍，不能中斷。", "兩個「a」代表延長 2 拍。", "答案是「ta-a」。"]],
+    ["看到「四分休止符（𝄽）」時，我們應該怎樣做？", ["停頓 1 拍不出聲（心裡默數 1 拍）", "大聲喊「ta」", "連續拍手兩下", "加快速度唱"], 0, ["「休止符」就是音樂裡休息暫停的記號。", "四分休止符要安靜停頓 1 拍。", "答案是第一項。"]],
+    ["「拍子（Beat）」就像什麼一樣，速度均勻穩定？", ["時鐘的滴答聲或心跳聲", "突然響起的雷聲", "風吹樹葉聲", "汽車煞車聲"], 0, ["拍子是一拍一拍整齊均勻前進的。", "時鐘秒針「滴、答、滴、答」最穩定。", "答案是第一項。"]],
+    ["「二拍子（2/4 拍）」的強弱規律是什麼？", ["強、弱", "強、弱、弱", "弱、強", "強、強、強"], 0, ["每小節有 2 拍，第一拍重、第二拍輕。", "走路踏步「左（強）、右（弱）」就是二拍子。", "答案是「強、弱」。"]],
+    ["「三拍子（3/4 拍）」的強弱規律是什麼？", ["強、弱、弱", "強、弱", "弱、弱、強", "強、強、弱"], 0, ["每小節有 3 拍，第一拍強，後面兩拍弱。", "像跳圓舞曲「1（強）、2（弱）、3（弱）」。", "答案是「強、弱、弱」。"]],
+    ["「四拍子（4/4 拍）」的強弱規律是什麼？", ["強、弱、次強、弱", "強、弱、弱、弱", "弱、強、弱、強", "強、強、弱、弱"], 0, ["每小節有 4 拍，第 1 拍最強，第 3 拍次強。", "強、弱、次強、弱。", "答案是第一項。"]],
+    ["節奏「ta  ti-ti  ta  ta」一共有多少拍？", ["4 拍", "5 拍", "3 拍", "6 拍"], 0, ["ta 是 1 拍，ti-ti 合起來也是 1 拍。", "1 + 1 + 1 + 1 = 4 拍。", "一共有 4 拍。"]],
+    ["節奏「ta-a  ta  ta」一共有多少拍？", ["4 拍", "3 拍", "2 拍", "5 拍"], 0, ["ta-a 是 2 拍，後面兩個 ta 各佔 1 拍。", "2 + 1 + 1 = 4 拍。", "一共有 4 拍。"]],
+    ["節奏「ti-ti  ti-ti  ta」一共有多少拍？", ["3 拍", "5 拍", "4 拍", "2 拍"], 0, ["每一組 ti-ti 是 1 拍，兩組 ti-ti 是 2 拍。", "2 + 1 = 3 拍。", "一共有 3 拍。"]],
+    ["「進行曲」通常採用哪一種拍子，讓人聽起來很有精神、適合整齊踏步？", ["二拍子（或四拍子）", "三拍子", "沒有拍子", "五拍子"], 0, ["走路有左腳和右腳兩步。", "「強、弱」的二拍子最適合踏步前進。", "答案是「二拍子（或四拍子）」。"]],
+    ["「搖籃曲」或「圓舞曲（華爾茲）」常採用哪一種拍子，感覺像輕輕搖擺？", ["三拍子", "二拍子", "進行曲拍子", "急促拍子"], 0, ["「強、弱、弱」有種旋轉搖晃的優美感覺。", "1-2-3、1-2-3 的三拍子。", "答案是「三拍子」。"]],
+    ["五線譜上，把音樂分成一個個小節的垂直線叫做什麼？", ["小節線", "終止線", "延長線", "起跑線"], 0, ["它就像火車車廂之間的分隔線。", "用來分隔每個小節的豎線叫做「小節線」。", "答案是「小節線」。"]],
+    ["樂曲結束時，在最後畫的一細一粗兩條豎線叫做什麼？", ["終止線", "小節線", "重複線", "直線"], 0, ["「終止」就是結束的意思。", "看到一細一粗兩條線，表示樂曲唱完了。", "答案是「終止線」。"]],
+    ["「2/4 拍」表示以四分音符為一拍，每小節有多少拍？", ["2 拍", "4 拍", "6 拍", "1 拍"], 0, ["看拍號上面的數字「2」。", "上面的數字代表每小節有幾拍。", "答案是「2 拍」。"]],
+    ["「3/4 拍」表示以四分音符為一拍，每小節有多少拍？", ["3 拍", "4 拍", "7 拍", "2 拍"], 0, ["看拍號上面的數字「3」。", "每小節有 3 拍。", "答案是「3 拍」。"]],
+    ["一個「二分音符（ta-a）」的長度，等於多少個「四分音符（ta）」？", ["2 個", "1 個", "3 個", "4 個"], 0, ["二分音符有 2 拍，四分音符有 1 拍。", "1 + 1 = 2。", "答案是「2 個」。"]],
+    ["一個「四分音符（ta）」的長度，等於多少個「八分音符（ti）」？", ["2 個", "1 個", "4 個", "3 個"], 0, ["1 個 ta 可以分成一對「ti-ti」。", "半拍 ＋ 半拍 ＝ 1 拍。", "答案是「2 個」。"]],
+    ["在「ta  (休止)  ta  ta」這組 4 拍節奏中，第 2 拍應該怎麼表現？", ["雙手分開做休息動作，嘴巴不出聲", "用力拍手", "大聲喊「ta」", "連續拍兩下"], 0, ["休止符要安靜停頓 1 拍。", "雙手打開代表「空拍休息」。", "答案是第一項。"]],
+    ["詞語「大蘋果」有三個字，如果用節奏讀出來，最接近哪一組？", ["ti-ti  ta（大蘋-果）", "ta-a-a", "sh  sh", "ta-a-a-a"], 0, ["「大蘋」兩個字快一點佔 1 拍，「果」佔 1 拍。", "ti-ti（大蘋）＋ ta（果）。", "答案是「ti-ti  ta」。"]],
+    ["詞語「西瓜」有兩個字，每個字一拍，用節奏讀法應該讀作：", ["ta  ta", "ti-ti  ti-ti", "ta-a-a", "sh  ta"], 0, ["「西」1 拍（ta），「瓜」1 拍（ta）。", "合起來就是「ta  ta」。", "答案是「ta  ta」。"]],
+    ["用身體動作表現「強拍」和「弱拍」，下列哪種做法最清楚？", ["強拍拍手，弱拍輕點肩膀", "強拍弱拍都用力跺腳", "強拍弱拍都一動不動", "只拍弱拍不拍強拍"], 0, ["用不同的身體部位可以區分聲音大小。", "拍手聲音較響（強），點肩膀較輕（弱）。", "答案是第一項。"]],
+    ["歌曲開始前，鋼琴或錄音先播放的一小段音樂叫做什麼？", ["前奏", "尾聲", "間奏", "副歌"], 0, ["在唱歌「之前」演奏的音樂。", "聽前奏可以幫助我們找到音高和速度。", "答案是「前奏」。"]],
+    ["歌曲唱完最後一句後，鋼琴繼續彈奏結束的一小段音樂叫做：", ["尾聲", "前奏", "主歌", "休止符"], 0, ["在歌曲「結尾」的音樂。", "聽到尾聲結束後，我們才放下歌譜或坐下。", "答案是「尾聲」。"]],
+    ["如果在樂譜小節線前面看到有「兩個圓點」的記號，代表什麼意思？", ["反覆記號（再唱一次）", "停止唱歌", "唱快一倍", "換另一首歌"], 0, ["兩個小圓點就像眼睛回頭看一樣。", "看到反覆記號要回到前面再唱一遍。", "答案是「反覆記號（再唱一次）」。"]],
+    ["下列哪一組節奏合起來剛好是「3 拍」？", ["ta-a  ta", "ta  ta  ta  ta", "ti-ti  ta", "ta-a  ta-a"], 0, ["ta-a 是 2 拍，加上 ta（1 拍）。", "2 + 1 = 3 拍。", "答案是「ta-a  ta」。"]],
+    ["下列哪一組節奏合起來剛好是「2 拍」？", ["ti-ti  ta", "ta-a  ta", "ta  ta  ta", "ta-a  ti-ti"], 0, ["ti-ti 是 1 拍，加上 ta（1 拍）。", "1 + 1 = 2 拍。", "答案是「ti-ti  ta」。"]],
+    ["節奏「ta  ti-ti  ti-ti  ta」一共有多少拍？", ["4 拍", "6 拍", "3 拍", "5 拍"], 0, ["1 + 1 + 1 + 1 = 4。", "兩組 ti-ti 各佔 1 拍。", "一共有 4 拍。"]],
+    ["跟隨拍子唱歌時，我們應該保持怎樣的速度？", ["跟隨前奏和指揮的穩定速度", "越唱越快直到喘不過氣", "越唱越慢像睡著一樣", "想快就快、想慢就慢"], 0, ["穩定的拍子能讓全班唱得整齊好聽。", "聽準前奏的速度並保持穩定。", "答案是第一項。"]]
+  ];
+
+  window.EXTRA_QUESTION_BANKS.mus_3 = [
+    ["音階唱名「do、re、mi、fa、sol」中，哪一個音最高？", ["sol", "do", "re", "mi"], 0, ["唱名就像爬樓梯一樣，越往後越高。", "do 最低，sol 在第 5 級最高。", "答案是「sol」。"]],
+    ["音階唱名「do、re、mi、fa、sol」中，哪一個音最低？", ["do", "sol", "fa", "mi"], 0, ["爬樓梯的最底層（第 1 級）。", "由低到高第一個音是 do。", "答案是「do」。"]],
+    ["在五線譜上，音符的位置寫得「越高」，表示聲音怎樣？", ["聲音越高", "聲音越低", "聲音越大聲", "速度越快"], 0, ["五線譜就像梯子，爬得越高音高就越高。", "位置越高，音高就越高。", "答案是「聲音越高」。"]],
+    ["樂譜上出現英文字母「f（forte）」，表示應該用怎樣的音量演唱？", ["強音（大聲而有力）", "弱音（輕柔小聲）", "完全不出聲", "越來越慢"], 0, ["「f」是強音記號。", "唱出飽滿響亮的聲音（注意不要喊叫）。", "答案是「強音（大聲而有力）」。"]],
+    ["樂譜上出現英文字母「p（piano）」，表示應該用怎樣的音量演唱？", ["弱音（輕柔小聲）", "強音（大聲響亮）", "速度加快", "停止呼吸"], 0, ["「p」是弱音記號。", "像唱搖籃曲哄小寶寶睡覺一樣輕柔。", "答案是「弱音（輕柔小聲）」。"]],
+    ["比較「小鳥吱吱叫」和「老牛哞哞叫」，哪一種聲音是「高音」？", ["小鳥吱吱叫", "老牛哞哞叫", "兩個都是低音", "兩個一樣高"], 0, ["小鳥體型小，叫聲清脆尖細。", "尖細的聲音屬於高音，低沉的屬於低音。", "答案是「小鳥吱吱叫」。"]],
+    ["比較「大鼓聲」和「三角鐵聲」，哪一種聲音是「低音」？", ["大鼓聲", "三角鐵聲", "兩個都是高音", "沒有分別"], 0, ["大鼓聲音低沉厚重。", "低沉的聲音屬於低音。", "答案是「大鼓聲」。"]],
+    ["唱搖籃曲哄小寶寶睡覺時，應該用怎樣的「速度」和「音量」？", ["慢速、弱音（輕柔）", "快速、強音（大聲）", "快速、弱音", "慢速、強音"], 0, ["大聲和快速會把小寶寶嚇醒。", "輕柔緩慢的歌聲最能讓人安心入睡。", "答案是「慢速、弱音（輕柔）」。"]],
+    ["唱《幸福拍手歌》或運動會進行曲時，應該用怎樣的速度？", ["輕快活潑的速度", "非常緩慢的速度", "像哭泣一樣悲傷", "停頓不動"], 0, ["快樂的歌曲節奏明快有朝氣。", "輕快的速度最能表現開心的心情。", "答案是「輕快活潑的速度」。"]],
+    ["五線譜一共有多少條線和多少個間？", ["5 條線、4 個間", "4 條線、5 個間", "5 條線、5 個間", "6 條線、5 個間"], 0, ["伸出你的一隻手，5 隻手指就像 5 條線，手指縫有 4 個間！", "五線譜由下往上數有 5 條線、4 個間。", "答案是「5 條線、4 個間」。"]],
+    ["唱名「do、re、mi」之後，緊接著的第四個唱名是什麼？", ["fa", "sol", "la", "ti"], 0, ["數一數：1(do)、2(re)、3(mi)、4(？)。", "mi 的上面一級是 fa。", "答案是「fa」。"]],
+    ["唱名「sol」的上面一級是什麼唱名？", ["la", "fa", "mi", "re"], 0, ["do、re、mi、fa、sol、（　）。", "sol 後面是 la。", "答案是「la」。"]],
+    ["完整的一個八度音階，由低音「do」唱到高音「do'」，中間一共有幾個唱名（連頭尾）？", ["8 個", "5 個", "7 個", "10 個"], 0, ["do、re、mi、fa、sol、la、ti、do'。", "數一數一共有 8 個音。", "答案是「8 個」。"]],
+    ["比較「火車鳴笛聲（嗚——）」和「雨點落地聲（滴）」，哪一個是「長音」？", ["火車鳴笛聲", "雨點落地聲", "兩個都是短音", "兩個都是長音"], 0, ["火車汽笛會持續響好幾秒。", "持續時間長的聲音叫做「長音」。", "答案是「火車鳴笛聲」。"]],
+    ["當歌曲的情緒非常歡樂、興奮時，我們唱歌的表情應該怎樣？", ["面帶微笑，眼神有精神", "皺著眉頭生氣", "低著頭不看前面", "面無表情"], 0, ["歌聲和表情要配合歌曲的情感。", "面帶微笑能讓歌聲聽起來更甜美。", "答案是第一項。"]],
+    ["在簡譜中，數字「1、3、5」對應的唱名是什麼？", ["do、mi、sol", "do、re、mi", "fa、sol、la", "mi、sol、la"], 0, ["1 是 do，3 是 mi，5 是 sol。", "這是音樂中最和諧的三個音。", "答案是「do、mi、sol」。"]],
+    ["做科爾文手勢時，唱「do」的手勢放在哪個位置？", ["腰間（握拳）", "頭頂上方", "眼睛旁邊", "舉高過頭"], 0, ["do 是最低的音，所以手勢放在較低的腰間。", "雙手握拳放在腰部高度。", "答案是「腰間（握拳）」。"]],
+    ["做科爾文手勢時，唱「sol」的手勢是怎樣的？", ["手掌打開，掌心面向自己（胸前高度）", "雙手握拳放腰間", "手掌向下壓", "雙手抱頭"], 0, ["sol 比 mi 更高，放在胸前高度。", "掌心向著自己，像照鏡子一樣。", "答案是第一項。"]],
+    ["「獅子大吼」和「小貓喵喵叫」，哪一種聲音比較「強（f）」？", ["獅子大吼", "小貓喵喵叫", "一樣強", "都很弱"], 0, ["獅子叫聲響亮震撼。", "大聲響亮的聲音叫做「強音」。", "答案是「獅子大吼」。"]],
+    ["五線譜最左邊像蝸牛一樣捲起來的符號，叫做什麼？", ["高音譜號", "低音譜號", "休止符", "反覆記號"], 0, ["我們小一唱的兒歌樂譜最前面都有這個符號。", "它確定了高音音符的位置，叫做「高音譜號」。", "答案是「高音譜號」。"]],
+    ["比較「小提琴」和「大提琴」的聲音，哪一種樂器的音域較高？", ["小提琴", "大提琴", "一樣高", "都不會發聲"], 0, ["樂器體積越小，發出的聲音通常越高。", "小提琴比大提琴小得多，聲音清亮高亢。", "答案是「小提琴」。"]],
+    ["如果老師用手勢由「低慢慢往高」移動，表示音高應該怎樣變化？", ["由低音慢慢變高音（上行）", "由高音變低音", "保持同一個音不動", "停止唱歌"], 0, ["手勢往上走，代表爬音階往上唱。", "音高隨之升高。", "答案是第一項。"]],
+    ["下列哪一種動物的動作最適合用來表現「慢速（Adagio）」的音樂？", ["烏龜慢慢爬行", "獵豹飛快奔跑", "小鳥快速拍翼", "兔子蹦蹦跳"], 0, ["慢速音樂就像慢動作一樣。", "烏龜爬行最慢。", "答案是「烏龜慢慢爬行」。"]],
+    ["下列哪一種交通工具最適合用來表現「快速（Allegro）」的音樂？", ["高速行駛的火車或跑車", "慢慢漂浮的熱氣球", "停在港口的帆船", "緩慢行走的牛車"], 0, ["快速音樂節奏緊湊有動力。", "飛馳的火車或跑車速度最快。", "答案是第一項。"]],
+    ["唱「do - mi - sol - mi - do」這組旋律時，音高的變化方向是：", ["先往上走，再往下走", "一直往上走", "一直往下走", "全部同一個音"], 0, ["do → mi → sol 是往上爬；sol → mi → do 是往下走。", "像爬上一座小山坡再走下來。", "答案是第一項。"]],
+    ["當歌曲中出現「漸強（<）」記號時，音量應該怎樣變化？", ["由小聲慢慢變大聲", "由大聲慢慢變小聲", "突然大喊一聲", "保持不變"], 0, ["符號開口越張越大，代表聲音越來越響亮。", "由弱漸漸變強。", "答案是「由小聲慢慢變大聲」。"]],
+    ["當歌曲中出現「漸弱（>）」記號時，音量應該怎樣變化？", ["由大聲慢慢變小聲", "由小聲慢慢變大聲", "越唱越快", "拍手伴奏"], 0, ["符號開口越收越窄，代表聲音越來越輕柔。", "由強漸漸變弱。", "答案是「由大聲慢慢變小聲」。"]],
+    ["唱名「mi」和「sol」之間隔著哪一個唱名？", ["fa", "re", "la", "do"], 0, ["按順序數：do、re、mi、（　）、sol。", "夾在 mi 和 sol 中間的是 fa。", "答案是「fa」。"]],
+    ["小學生唱歌時，應該用「自然清脆的童聲」還是「用力嘶喊的聲音」？", ["自然清脆的童聲", "用力嘶喊的聲音", "越沙啞越好", "捏著鼻子唱"], 0, ["用力喊叫會傷害聲帶，而且不好聽。", "輕柔自然的童聲最動聽。", "答案是「自然清脆的童聲」。"]],
+    ["音階中「ti」的上面緊接著哪一個高音唱名？", ["高音 do（do'）", "低音 do", "sol", "mi"], 0, ["do、re、mi、fa、sol、la、ti、do'。", "ti 唱完就回到高八度的 do'。", "答案是「高音 do（do'）」。"]]
+  ];
+
+  window.EXTRA_QUESTION_BANKS.mus_4 = [
+    ["唱歌時，最正確的「坐姿」或「站姿」是怎樣的？", ["腰背挺直、肩膀放鬆、雙腳平放", "趴在桌子上唱", "駝背低頭看著地面", "雙手插在口袋裡晃動"], 0, ["身體挺直才能讓呼吸順暢，歌聲更響亮好聽。", "腰背挺直且肩膀放鬆。", "答案是第一項。"]],
+    ["在學校早會或典禮唱《國歌》和《校歌》時，我們應該怎樣做？", ["立正站好、神情莊嚴、大聲整齊跟唱", "和旁邊同學聊天說笑", "東張西望玩文具", "坐在椅子上不動"], 0, ["唱國歌和校歌是莊嚴的禮儀。", "要立正站好並用心跟唱。", "答案是第一項。"]],
+    ["「鋼琴（Piano）」有許多黑白琴鍵，它是怎樣發出聲音的？", ["手指按動琴鍵，帶動內部小槌敲擊琴弦", "用嘴巴吹氣", "用琴弓在琴鍵上拉", "用手搖動鋼琴"], 0, ["鋼琴裡面藏著許多金屬琴弦。", "按下琴鍵時，裡面的音槌會敲響琴弦。", "答案是第一項。"]],
+    ["「小提琴（Violin）」有幾條琴弦，演奏時放在哪裡？", ["4 條弦，夾在左肩與下巴之間用琴弓拉奏", "2 條弦，放在膝蓋上拉奏", "10 條弦，放在地上踢", "沒有琴弦，用嘴巴吹"], 0, ["小提琴是西洋弦樂器，有 4 條弦。", "左手按弦，右手拿琴弓拉奏。", "答案是第一項。"]],
+    ["「牧童笛（直笛）」屬於哪一類樂器？", ["吹管樂器（用嘴吹氣發聲）", "敲擊樂器", "弦樂器", "鍵盤樂器"], 0, ["牧童笛上有許多指孔，用嘴巴吹氣發聲。", "靠氣流在笛管裡振動發聲。", "答案是第一項。"]],
+    ["下列哪一種是「中國傳統樂器」，只有兩條琴弦，用琴弓拉奏？", ["二胡", "小提琴", "鋼琴", "三角鐵"], 0, ["名字裡有個「二」字，代表兩條弦。", "二胡是中國著名的拉弦樂器，音色優美。", "答案是「二胡」。"]],
+    ["下列哪一種是「中國傳統撥弦樂器」，有很多條琴弦平放在琴架上彈撥？", ["古箏", "大鼓", "牧童笛", "鈴鼓"], 0, ["演奏者手指戴上義甲，在長長的琴弦上撥動。", "聲音如流水般優美的中國傳統樂器是「古箏」。", "答案是「古箏」。"]],
+    ["經典兒歌《小星星》的第一句歌詞是「一閃一閃亮晶晶」，它的前六個音唱名是：", ["do do sol sol la la", "do re mi fa sol la", "sol sol mi mi re re", "mi mi fa fa sol sol"], 0, ["唱唱看：「一(do) 閃(do) 一(sol) 閃(sol) 亮(la) 晶(la) 晶(sol)」。", "開頭兩個音都是 do，接著跳到 sol。", "答案是「do do sol sol la la」。"]],
+    ["在音樂會欣賞別人表演時，我們應該遵守什麼禮儀？", ["保持安靜、專心聆聽，樂曲完結後才鼓掌", "在表演中途大聲拍手叫好", "在座位上吃零食和走動", "大聲說話討論"], 0, ["保持安靜是對演奏者的基本尊重。", "等整首樂曲完全結束、指揮放下手後再鼓掌。", "答案是第一項。"]],
+    ["唱歌換氣（吸氣）時，下列哪種做法最正確？", ["在樂句結束的空隙自然吸氣，不要在詞語中間斷開", "每個字中間都吸一口氣", "把肩膀用力聳到耳朵旁邊", "憋住氣直到唱完一整首歌"], 0, ["不能把一個詞語（例如「蘋—果」）唱到一半吸氣。", "在句子停頓處自然深呼吸。", "答案是第一項。"]],
+    ["兒歌《兩隻老虎》是一首「輪唱曲」，什麼是「輪唱」？", ["兩組人先後隔開幾拍，唱同一首旋律", "兩組人唱完全不同的歌", "大家一起停下來不唱", "一邊跑步一邊唱"], 0, ["第一組唱完「兩隻老虎」，第二組才開始唱「兩隻老虎」。", "像波浪一樣一前一後追逐的唱法叫做「輪唱」。", "答案是第一項。"]],
+    ["下列哪一種樂器既屬於「鍵盤樂器」，也屬於「弦樂器」？", ["鋼琴", "牧童笛", "鈴鼓", "二胡"], 0, ["鋼琴外面有黑白鍵盤，裡面有琴弦。", "它是「樂器之王」鋼琴。", "答案是「鋼琴」。"]],
+    ["「大提琴（Cello）」體型很大，演奏者應該怎樣演奏？", ["坐在椅子上，把大提琴立在兩腿之間拉奏", "把大提琴夾在左肩膀上", "把大提琴舉過頭頂", "躺著演奏"], 0, ["大提琴底部有一根金屬尾柱撐在地上。", "演奏者必須坐著抱住琴身拉奏。", "答案是第一項。"]],
+    ["「長笛（Flute）」演奏時是「直著拿」還是「橫著拿」吹奏？", ["橫著拿在嘴唇邊吹奏", "直著拿像牧童笛一樣", "放在地上吹", "用鼻子吹"], 0, ["長笛是銀白色的金屬管樂器，橫向持笛吹奏。", "橫著拿在右邊吹氣。", "答案是「橫著拿在嘴唇邊吹奏」。"]],
+    ["「圓號（法國號）」和「小號（Trumpet）」都屬於哪一類西洋樂器？", ["銅管樂器", "木管樂器", "弦樂器", "敲擊樂器"], 0, ["它們都是用黃銅金屬製成，有喇叭形的吹口。", "金光閃閃的管樂器屬於「銅管樂器」。", "答案是「銅管樂器」。"]],
+    ["在合唱團裡，負責站在最前面用手勢帶領大家唱歌的人叫做：", ["指揮", "攝影師", "裁判", "司機"], 0, ["他會用手勢告訴大家何時開始、速度多快、音量多大。", "樂團和合唱團的靈魂人物叫做「指揮」。", "答案是「指揮」。"]],
+    ["唱歌時要做到「咬字清楚」，我們應該怎樣做？", ["嘴型隨字音變化張開，把每個字音發準", "咬緊牙關不張開嘴巴", "含糊地哼過去", "把頭埋進書本裡"], 0, ["嘴巴張開自然，字音才會清晰動聽。", "嘴型準確、咬字清楚。", "答案是第一項。"]],
+    ["中國農曆新年舞獅時，最常用哪兩種中國傳統敲擊樂器來營造熱鬧氣氛？", ["大鼓和鑼、鈸", "鋼琴和小提琴", "牧童笛和三角鐵", "吉他和沙槌"], 0, ["「咚咚鏘、咚咚鏘」的熱鬧聲音。", "鑼鼓喧天正是用大鼓、大鑼和大鈸演奏的。", "答案是「大鼓和鑼、鈸」。"]],
+    ["兒歌《幸福拍手歌》中，「如果感到幸福你就拍拍手」之後要做什麼動作？", ["拍手兩下", "睡覺", "哭泣", "轉圈十次"], 0, ["歌名已經告訴你要「拍拍手」啦！", "跟著節奏拍手兩下（啪、啪）。", "答案是「拍手兩下」。"]],
+    ["唱《生日歌（Happy Birthday）》時，通常是在什麼快樂的場合唱的？", ["慶祝朋友或家人過生日切蛋糕時", "上體育課跑步時", "圖書館看書時", "晚上睡覺前"], 0, ["祝福壽星生日快樂的歌曲。", "點亮生日蠟燭時大家一起唱。", "答案是第一項。"]],
+    ["「吉他（結他 / Guitar）」通常有多少條琴弦，怎樣演奏？", ["6 條弦，抱在懷裡用手指或撥片彈撥", "1 條弦，用鐵棒敲", "沒有弦，用嘴巴吹", "100 條弦，用腳踩"], 0, ["吉他是常見的彈撥樂器，有 6 條弦。", "抱在懷裡用手彈撥。", "答案是第一項。"]],
+    ["保護嗓子（聲帶）的好習慣，下列哪一項「不正確」？", ["在操場上拼命大聲尖叫", "多喝溫開水", "唱歌前先做簡單的發聲練習", "感冒喉嚨痛時讓聲音多休息"], 0, ["大聲尖叫會令聲帶紅腫沙啞。", "題目問哪一項「不正確」。", "答案是「在操場上拼命大聲尖叫」。"]],
+    ["「豎琴（Harp）」外型像一個大三角形，演奏者怎樣演奏？", ["用雙手手指撥動垂直排列的琴弦", "用鼓槌敲打", "用嘴巴吹氣", "用琴弓拉"], 0, ["豎琴有很多條長短不一的弦，音色像天使般優美。", "用雙手手指輕柔地撥弦。", "答案是第一項。"]],
+    ["在《倫敦橋（London Bridge）》這首兒歌遊戲中，兩位小朋友手拉手舉高搭成什麼？", ["一座橋門，讓其他同學穿過", "一艘小船", "一棵大樹", "一座高塔"], 0, ["歌詞唱著「London Bridge is falling down（倫敦橋要倒下來了）」。", "兩個人搭成橋門捉小朋友。", "答案是第一項。"]],
+    ["聆聽音樂時，如果我們閉上眼睛想像畫面，可以幫助我們：", ["更專心感受音樂的情緒和故事", "在課室裡睡著", "不用聽老師說話", "忘記歌詞"], 0, ["音樂能帶給我們豐富的想像力。", "專心聆聽能感受音樂的快樂、悲傷或優美。", "答案是第一項。"]],
+    ["下列哪一種樂器是「香港中樂團」裡常見的中國樂器？", ["琵琶", "小號", "薩克斯風", "爵士鼓"], 0, ["琵琶像半個梨子，抱在懷裡彈奏，是中國傳統樂器。", "小號、薩克斯風和爵士鼓都是西洋樂器。", "答案是「琵琶」。"]],
+    ["唱歌結束後，指揮的手勢收起來，我們，該怎樣做？", ["保持微笑安靜站好，等掌聲響起後鞠躬謝幕", "立刻大叫一聲跑開", "在台上互相推擠", "把歌譜丟在地上"], 0, ["有禮貌的謝幕是表演的重要部分。", "微笑安靜站好並有禮貌地鞠躬。", "答案是第一項。"]],
+    ["《世界真細小（It's a Small World）》這首歌曲表達了什麼美好的願望？", ["世界各地的小朋友都是好朋友，和平友愛", "世界很小不夠住", "不要和其他人做朋友", "只有自己最重要"], 0, ["歌詞唱著「人人常歡笑，不要眼淚掉」。", "表達世界各地兒童友愛和平的願望。", "答案是第一項。"]],
+    ["創作「聲響故事」時，我們可以用敲擊樂器和生活物品做什麼？", ["為故事裡的角色和天氣配上合適的聲音效果", "把課室弄得亂七八糟", "遮住故事書不讓人看", "比賽誰敲得最響"], 0, ["例如用沙槌配風聲、木魚配腳步聲。", "為故事配上生動的音效。", "答案是第一項。"]],
+    ["在音樂課堂上，怎樣才算是一個優秀的「小一音樂小達人」？", ["用心聆聽、快樂歌唱、愛護樂器並與同學合作", "只喜歡自己唱歌不聽別人", "上課時隨便敲打樂器", "不肯開口唱歌"], 0, ["享受音樂、尊重他人並積極參與。", "用心聆聽、快樂歌唱、愛護樂器與合作。", "答案是第一項。"]]
+  ];
+
+
+})();
+
+const GEAR_ITEMS = [
+  { id: 'compass', emoji: '🧭', name: '黃金航海羅盤', desc: '新手探險隊員必備導航羅盤' },
+  { id: 'spyglass', emoji: '🔭', name: '星光望遠鏡', desc: '開啟海上神秘寶箱獲得' },
+  { id: 'crown', emoji: '👑', name: '智慧小皇冠', desc: '點亮至少 2 個關卡解鎖' },
+  { id: 'rocket', emoji: '🚀', name: '噴射推進器', desc: '點亮至少 4 個關卡解鎖' },
+  { id: 'lantern', emoji: '🏮', name: '寶島祝福燈籠', desc: '開啟海上神秘寶箱獲得' },
+  { id: 'trophy', emoji: '🏆', name: '主風小學榮譽盃', desc: '點亮全部 8 個已開放關卡解鎖' }
+];
+
+/* ============================================================================
+   2. 遊戲狀態與本地存檔管理
+   ============================================================================ */
+const STORAGE_KEY = 'p1_island_explorer_v1';
+let state = {
+  setupDone: false,
+  name: '小探險家',
+  className: '1B',
+  role: 'captain',
+  roleEmoji: '🏴‍☠️',
+  equippedGear: 'compass',
+  unlockedGear: ['compass'],
+  stars: 0,
+  clearedLevels: {},
+  currentIslandId: 'chi',
+  soundOn: true
+};
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      state = { ...state, ...JSON.parse(raw) };
+    }
+  } catch (e) {}
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {}
+}
+
+/* ============================================================================
+   3. Web Audio 合成音效系統（無需外部音效檔）
+   ============================================================================ */
+const AudioEngine = {
+  ctx: null,
+  init() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+  },
+  playTone(freq, type = 'sine', duration = 0.15, delay = 0) {
+    if (!state.soundOn) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  },
+  click() { this.playTone(520, 'triangle', 0.08); },
+  correct() {
+    this.playTone(523.25, 'sine', 0.12, 0);
+    this.playTone(659.25, 'sine', 0.12, 0.09);
+    this.playTone(783.99, 'sine', 0.22, 0.18);
+  },
+  wrong() {
+    this.playTone(240, 'sawtooth', 0.16, 0);
+    this.playTone(190, 'sawtooth', 0.22, 0.14);
+  },
+  fanfare() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.playTone(f, 'triangle', 0.25, i * 0.11);
+    });
+  }
+};
+
+/* ============================================================================
+   4. Three.js 3D 跳格群島場景
+   ============================================================================ */
+let scene, camera, renderer, boatGroup, chestMesh;
+let islandMeshes = {};
+let nodeMeshes = {};
+let boatTargetPos = new THREE.Vector3(-6.5, 0.35, -1.8);
+let cameraAngle = 0;
+let cameraDistance = 21;
+let cameraHeight = 14;
+let isDragging = false;
+let prevPointer = { x: 0, y: 0 };
+let pointerDownPos = { x: 0, y: 0 };
+let raycaster = new THREE.Raycaster();
+let pointerNDC = new THREE.Vector2();
+
+function initThree() {
+  const canvas = document.getElementById('three-canvas');
+  const container = document.getElementById('map-section');
+
+  scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x091526, 0.022);
+
+  camera = new THREE.PerspectiveCamera(44, container.clientWidth / container.clientHeight, 0.1, 120);
+  updateCameraPosition();
+
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+  const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 1.05);
+  scene.add(hemiLight);
+
+  const dirLight = new THREE.DirectionalLight(0xfef3c7, 1.1);
+  dirLight.position.set(12, 22, 10);
+  scene.add(dirLight);
+
+  const seaGeo = new THREE.PlaneGeometry(90, 90, 32, 32);
+  const seaMat = new THREE.MeshStandardMaterial({
+    color: 0x0c2d52,
+    roughness: 0.45,
+    metalness: 0.25,
+    flatShading: true
+  });
+  const sea = new THREE.Mesh(seaGeo, seaMat);
+  sea.rotation.x = -Math.PI / 2;
+  scene.add(sea);
+
+  for (let i = 1; i <= 4; i++) {
+    const ringGeo = new THREE.RingGeometry(i * 4.2, i * 4.2 + 0.06, 64);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.02;
+    scene.add(ring);
+  }
+
+  buildCentralLighthouse();
+  ISLANDS_CONFIG.forEach(isl => buildSubjectIsland(isl));
+  buildExplorerBoat();
+  buildMysteryChest();
+  createIslandLabels();
+  setupMapControls(canvas);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = container.clientWidth / container.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(container.clientWidth, container.clientHeight);
+  });
+
+  animateThree();
+}
+
+function buildCentralLighthouse() {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.7, 2.2, 0.8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x334155, flatShading: true })
+  );
+  base.position.y = 0.4;
+  group.add(base);
+
+  const tower = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.9, 3.0, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, flatShading: true })
+  );
+  tower.position.y = 2.2;
+  group.add(tower);
+
+  const stripe = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.68, 0.78, 0.9, 8),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, flatShading: true })
+  );
+  stripe.position.y = 2.2;
+  group.add(stripe);
+
+  const lantern = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+  );
+  lantern.position.y = 3.95;
+  group.add(lantern);
+
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(0.75, 0.8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, flatShading: true })
+  );
+  roof.position.y = 4.6;
+  group.add(roof);
+
+  scene.add(group);
+}
+
+function buildSubjectIsland(isl) {
+  const group = new THREE.Group();
+  group.position.set(isl.pos.x, 0, isl.pos.z);
+
+  const sand = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.5, 2.9, 0.45, 7),
+    new THREE.MeshStandardMaterial({ color: 0xfde68a, flatShading: true })
+  );
+  sand.position.y = 0.22;
+  sand.userData = { islandId: isl.id };
+  group.add(sand);
+
+  const grass = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.05, 2.3, 0.45, 7),
+    new THREE.MeshStandardMaterial({ color: isl.ready ? 0x10b981 : 0x475569, flatShading: true })
+  );
+  grass.position.y = 0.58;
+  grass.userData = { islandId: isl.id };
+  group.add(grass);
+
+  const landmark = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1, 1.3, 1.1),
+    new THREE.MeshStandardMaterial({ color: isl.color, flatShading: true })
+  );
+  landmark.position.set(0, 1.35, -0.4);
+  landmark.userData = { islandId: isl.id };
+  group.add(landmark);
+
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(0.95, 0.85, 4),
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7, flatShading: true })
+  );
+  roof.position.set(0, 2.4, -0.4);
+  roof.rotation.y = Math.PI / 4;
+  group.add(roof);
+
+  const offsets = [
+    { x: -1.15, z: 0.9 },
+    { x: -0.38, z: 1.35 },
+    { x: 0.42, z: 1.35 },
+    { x: 1.18, z: 0.9 }
+  ];
+
+  isl.levels.forEach((lvl, idx) => {
+    const isCleared = !!state.clearedLevels[lvl.id];
+    const nodeGeo = new THREE.CylinderGeometry(0.32, 0.35, 0.22, 16);
+    const nodeMat = new THREE.MeshStandardMaterial({
+      color: isCleared ? 0x34d399 : (isl.ready ? 0xfbbf24 : 0x64748b),
+      emissive: isCleared ? 0x059669 : 0x000000,
+      emissiveIntensity: 0.4
+    });
+    const node = new THREE.Mesh(nodeGeo, nodeMat);
+    node.position.set(offsets[idx].x, 0.86, offsets[idx].z);
+    node.userData = { islandId: isl.id, levelIndex: idx };
+    group.add(node);
+    nodeMeshes[lvl.id] = node;
+  });
+
+  scene.add(group);
+  islandMeshes[isl.id] = group;
+}
+
+function buildExplorerBoat() {
+  boatGroup = new THREE.Group();
+  const hull = new THREE.Mesh(
+    new THREE.BoxGeometry(0.75, 0.32, 1.3),
+    new THREE.MeshStandardMaterial({ color: 0xd97706, flatShading: true })
+  );
+  hull.position.y = 0.16;
+  boatGroup.add(hull);
+
+  const mast = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 1.2, 6),
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
+  );
+  mast.position.y = 0.75;
+  boatGroup.add(mast);
+
+  const sail = new THREE.Mesh(
+    new THREE.ConeGeometry(0.55, 0.85, 3),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, flatShading: true })
+  );
+  sail.position.set(0, 0.85, 0.1);
+  boatGroup.add(sail);
+
+  boatGroup.position.copy(boatTargetPos);
+  scene.add(boatGroup);
+}
+
+function buildMysteryChest() {
+  chestMesh = new THREE.Group();
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(0.85, 0.6, 0.65),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.4 })
+  );
+  box.position.y = 0.3;
+  box.userData = { isChest: true };
+  chestMesh.add(box);
+
+  const band = new THREE.Mesh(
+    new THREE.BoxGeometry(0.9, 0.15, 0.7),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  band.position.y = 0.45;
+  band.userData = { isChest: true };
+  chestMesh.add(band);
+
+  chestMesh.position.set(0.2, 0.1, 4.3);
+  scene.add(chestMesh);
+  document.getElementById('chest-banner').style.display = 'block';
+}
+
+function createIslandLabels() {
+  const wrap = document.getElementById('island-labels');
+  wrap.innerHTML = '';
+  ISLANDS_CONFIG.forEach(isl => {
+    const el = document.createElement('div');
+    el.className = 'island-tag' + (isl.id === state.currentIslandId ? ' active' : '');
+    el.id = 'tag-' + isl.id;
+    el.innerHTML = `${isl.icon} ${isl.name}`;
+    el.onclick = () => selectIsland(isl.id);
+    wrap.appendChild(el);
+  });
+}
+
+function updateIslandLabelsPosition() {
+  const container = document.getElementById('map-section');
+  const w = container.clientWidth;
+  const h = container.clientHeight;
+
+  ISLANDS_CONFIG.forEach(isl => {
+    const el = document.getElementById('tag-' + isl.id);
+    if (!el) return;
+    const vec = new THREE.Vector3(isl.pos.x, 3.1, isl.pos.z);
+    vec.project(camera);
+    const x = (vec.x * 0.5 + 0.5) * w;
+    const y = (-(vec.y * 0.5) + 0.5) * h;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.classList.toggle('active', isl.id === state.currentIslandId);
+  });
+}
+
+function updateCameraPosition() {
+  camera.position.x = Math.sin(cameraAngle) * cameraDistance;
+  camera.position.z = Math.cos(cameraAngle) * cameraDistance + 1.5;
+  camera.position.y = cameraHeight;
+  camera.lookAt(0, 0.5, 1.2);
+}
+
+function setupMapControls(canvas) {
+  canvas.addEventListener('pointerdown', e => {
+    isDragging = true;
+    prevPointer = { x: e.clientX, y: e.clientY };
+    pointerDownPos = { x: e.clientX, y: e.clientY };
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!isDragging) return;
+    const dx = e.clientX - prevPointer.x;
+    const dy = e.clientY - prevPointer.y;
+    cameraAngle -= dx * 0.007;
+    cameraHeight = Math.max(8, Math.min(22, cameraHeight + dy * 0.08));
+    updateCameraPosition();
+    prevPointer = { x: e.clientX, y: e.clientY };
+  });
+
+  window.addEventListener('pointerup', e => {
+    if (!isDragging) return;
+    isDragging = false;
+    const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+    if (dist < 6) handleMapClick(e, canvas);
+  });
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    cameraDistance = Math.max(13, Math.min(28, cameraDistance + e.deltaY * 0.01));
+    updateCameraPosition();
+  }, { passive: false });
+}
+
+function handleMapClick(e, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNDC, camera);
+
+  const hits = raycaster.intersectObjects(scene.children, true);
+  for (const hit of hits) {
+    let obj = hit.object;
+    while (obj) {
+      if (obj.userData && obj.userData.isChest) {
+        openMysteryChest();
+        return;
+      }
+      if (obj.userData && obj.userData.islandId) {
+        selectIsland(obj.userData.islandId);
+        return;
+      }
+      obj = obj.parent;
+    }
+  }
+}
+
+let clock = new THREE.Clock();
+function animateThree() {
+  requestAnimationFrame(animateThree);
+  const t = clock.getElapsedTime();
+
+  if (boatGroup) {
+    boatGroup.position.lerp(boatTargetPos, 0.06);
+    boatGroup.position.y = 0.25 + Math.sin(t * 3) * 0.07;
+    boatGroup.rotation.z = Math.sin(t * 2.5) * 0.06;
+  }
+
+  if (chestMesh && chestMesh.visible) {
+    chestMesh.position.y = 0.15 + Math.sin(t * 2.4) * 0.1;
+    chestMesh.rotation.y = t * 0.8;
+  }
+
+  ISLANDS_CONFIG.forEach((isl, idx) => {
+    const grp = islandMeshes[isl.id];
+    if (grp) {
+      grp.position.y = Math.sin(t * 1.4 + idx) * 0.05;
+    }
+  });
+
+  updateIslandLabelsPosition();
+  renderer.render(scene, camera);
+}
+
+/* ============================================================================
+   5. UI 渲染與互動邏輯
+   ============================================================================ */
+function renderDashboard() {
+  document.getElementById('player-name-text').textContent = state.name;
+  document.getElementById('player-class-text').textContent = state.className;
+  document.getElementById('player-role-icon').textContent = state.roleEmoji;
+
+  const gearObj = GEAR_ITEMS.find(g => g.id === state.equippedGear) || GEAR_ITEMS[0];
+  document.getElementById('player-gear-icon').textContent = gearObj.emoji;
+
+  document.getElementById('star-count').textContent = state.stars;
+  const clearedCount = Object.keys(state.clearedLevels).length;
+  document.getElementById('stamp-count').textContent = `${clearedCount}/24`;
+
+  // 計算當前已開放關卡總探索度
+  let totalOpenLevels = 0;
+  ISLANDS_CONFIG.forEach(isl => {
+    isl.levels.forEach(l => {
+      const qList = window.EXTRA_QUESTION_BANKS[l.id] || l.questions;
+      if (Array.isArray(qList) && qList.length > 0) totalOpenLevels++;
+    });
+  });
+  const pct = totalOpenLevels > 0 ? Math.round((clearedCount / totalOpenLevels) * 100) : 0;
+  document.getElementById('total-progress-text').textContent = `${Math.min(100, pct)}%`;
+
+  // 渲染科目分頁
+  const tabsWrap = document.getElementById('island-tabs');
+  tabsWrap.innerHTML = '';
+  ISLANDS_CONFIG.forEach(isl => {
+    const hasExtra = isl.levels.some(l => window.EXTRA_QUESTION_BANKS[l.id]);
+    const isReady = isl.ready || hasExtra;
+    const btn = document.createElement('button');
+    btn.className = 'tab-btn' + (isl.id === state.currentIslandId ? ' active' : '');
+    const clearedInIsland = isl.levels.filter(l => state.clearedLevels[l.id]).length;
+    btn.innerHTML = `<span>${isl.icon}</span><span>${isl.name}</span><span class="tab-badge">${isReady ? clearedInIsland + '/4' : '預告'}</span>`;
+    btn.onclick = () => selectIsland(isl.id);
+    tabsWrap.appendChild(btn);
+  });
+
+  // 渲染當前島嶼關卡卡片
+  const currentIsland = ISLANDS_CONFIG.find(i => i.id === state.currentIslandId) || ISLANDS_CONFIG[0];
+  const levelsWrap = document.getElementById('levels-container');
+  levelsWrap.innerHTML = '';
+
+  currentIsland.levels.forEach(lvl => {
+    const qList = window.EXTRA_QUESTION_BANKS[lvl.id] || lvl.questions;
+    const isAvailable = Array.isArray(qList) && qList.length > 0;
+    const bestPct = state.clearedLevels[lvl.id];
+
+    const card = document.createElement('div');
+    card.className = 'level-card' + (bestPct ? ' cleared' : '');
+    card.innerHTML = `
+      <div class="level-header">
+        <div class="level-num">${bestPct ? '✓' : lvl.num}</div>
+        <div class="level-title-wrap">
+          <div class="level-title">${lvl.title}</div>
+          <div class="level-desc">${lvl.desc}</div>
+        </div>
+        <div class="level-stamp-tag">${lvl.stamp.emoji} ${bestPct ? '已獲郵票 (' + bestPct + '%)' : lvl.stamp.name}</div>
+      </div>
+      <div class="level-footer">
+        ${isAvailable ? `
+          <button class="play-btn quick" onclick="openGuideModal('${currentIsland.id}', '${lvl.id}', 10)">⚡ 快速挑戰 (10題)</button>
+          <button class="play-btn full" onclick="openGuideModal('${currentIsland.id}', '${lvl.id}', 30)">🔥 全制霸 (${qList.length}題)</button>
+        ` : `
+          <button class="play-btn locked" disabled>🔒 待擴充題庫（${currentIsland.book}）</button>
+        `}
+      </div>
+    `;
+    levelsWrap.appendChild(card);
+  });
+}
+
+function selectIsland(islandId) {
+  AudioEngine.click();
+  state.currentIslandId = islandId;
+  saveState();
+  const isl = ISLANDS_CONFIG.find(i => i.id === islandId);
+  if (isl) {
+    boatTargetPos.set(isl.pos.x, 0.35, isl.pos.z + 2.6);
+  }
+  renderDashboard();
+}
+
+/* ============================================================================
+   6. 兩步建立冒險者邏輯
+   ============================================================================ */
+let setupStep = 1;
+let tempRole = 'captain';
+let tempRoleEmoji = '🏴‍☠️';
+
+function openSetupModal() {
+  setupStep = 1;
+  document.getElementById('setup-step-1').style.display = 'block';
+  document.getElementById('setup-step-2').style.display = 'none';
+  document.getElementById('step-pill-1').classList.add('active');
+  document.getElementById('step-pill-2').classList.remove('active');
+  document.getElementById('btn-setup-prev').style.display = 'none';
+  document.getElementById('btn-setup-next').textContent = '下一步：建立名牌 ➔';
+  document.getElementById('input-name').value = state.name === '小探險家' ? '' : state.name;
+  document.getElementById('input-class').value = state.className;
+  document.getElementById('setup-modal').classList.add('open');
+}
+
+document.querySelectorAll('.role-card').forEach(card => {
+  card.onclick = () => {
+    AudioEngine.click();
+    document.querySelectorAll('.role-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    tempRole = card.dataset.role;
+    tempRoleEmoji = card.dataset.emoji;
+  };
+});
+
+document.getElementById('btn-setup-next').onclick = () => {
+  AudioEngine.click();
+  if (setupStep === 1) {
+    setupStep = 2;
+    document.getElementById('setup-step-1').style.display = 'none';
+    document.getElementById('setup-step-2').style.display = 'block';
+    document.getElementById('step-pill-1').classList.remove('active');
+    document.getElementById('step-pill-2').classList.add('active');
+    document.getElementById('btn-setup-prev').style.display = 'inline-block';
+    document.getElementById('btn-setup-next').textContent = '⛵ 啟航出發！';
+  } else {
+    const nameVal = document.getElementById('input-name').value.trim();
+    const classVal = document.getElementById('input-class').value.trim();
+    state.name = nameVal || '小探險家';
+    state.className = classVal || '1B';
+    state.role = tempRole;
+    state.roleEmoji = tempRoleEmoji;
+    state.setupDone = true;
+    saveState();
+    closeModal('setup-modal');
+    renderDashboard();
+    AudioEngine.fanfare();
+  }
+};
+
+document.getElementById('btn-setup-prev').onclick = () => {
+  AudioEngine.click();
+  setupStep = 1;
+  document.getElementById('setup-step-1').style.display = 'block';
+  document.getElementById('setup-step-2').style.display = 'none';
+  document.getElementById('step-pill-1').classList.add('active');
+  document.getElementById('step-pill-2').classList.remove('active');
+  document.getElementById('btn-setup-prev').style.display = 'none';
+  document.getElementById('btn-setup-next').textContent = '下一步：建立名牌 ➔';
+};
+
+/* ============================================================================
+   7. 入關前「冒險錦囊」＋ 答題系統（含三段式漸進提示）
+   ============================================================================ */
+let activeQuiz = {
+  island: null,
+  level: null,
+  questions: [],
+  currentIndex: 0,
+  correctCount: 0,
+  hintLevel: 0,
+  answered: false
+};
+
+function openGuideModal(islandId, levelId, count) {
+  AudioEngine.click();
+  const isl = ISLANDS_CONFIG.find(i => i.id === islandId);
+  const lvl = isl.levels.find(l => l.id === levelId);
+  const qBank = window.EXTRA_QUESTION_BANKS[lvl.id] || lvl.questions || [];
+
+  document.getElementById('guide-title').textContent = `${isl.icon} ${isl.name}・第 ${lvl.num} 關｜冒險錦囊`;
+  const tipsList = document.getElementById('guide-tips-list');
+  tipsList.innerHTML = (lvl.tips || ['仔細閱讀題目，善用貓頭鷹博士的三段提示喔！']).map(t => `<li>${t}</li>`).join('');
+
+  document.getElementById('guide-stamp-emoji').textContent = lvl.stamp.emoji;
+  document.getElementById('guide-stamp-name').textContent = `【${lvl.stamp.name}】`;
+  document.getElementById('guide-mode-desc').textContent = count >= qBank.length
+    ? `全制霸模式：挑戰本關全部 ${qBank.length} 題！`
+    : `快速挑戰模式：從 ${qBank.length} 題庫中隨機抽取 ${count} 題！`;
+
+  document.getElementById('btn-start-quiz').onclick = () => {
+    closeModal('guide-modal');
+    startQuiz(isl, lvl, qBank, count);
+  };
+
+  document.getElementById('guide-modal').classList.add('open');
+}
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function startQuiz(isl, lvl, qBank, count) {
+  AudioEngine.click();
+  const selectedRaw = shuffleArray(qBank).slice(0, Math.min(count, qBank.length));
+  const prepared = selectedRaw.map(item => {
+    const [qText, opts, ansIdx, hints] = item;
+    const taggedOpts = opts.map((text, idx) => ({ text, isCorrect: idx === ansIdx }));
+    const shuffledOpts = shuffleArray(taggedOpts);
+    return {
+      text: qText,
+      options: shuffledOpts.map(o => o.text),
+      correctIndex: shuffledOpts.findIndex(o => o.isCorrect),
+      hints: hints || ['想一想題目中的關鍵字。', '回想剛才冒險錦囊裡的小規則。', '仔細比較最合理的那個選項！']
+    };
+  });
+
+  activeQuiz = {
+    island: isl,
+    level: lvl,
+    questions: prepared,
+    currentIndex: 0,
+    correctCount: 0,
+    hintLevel: 0,
+    answered: false
+  };
+
+  document.getElementById('quiz-header-title').textContent = `${isl.icon} ${isl.name}・第 ${lvl.num} 關`;
+  document.getElementById('quiz-modal').classList.add('open');
+  renderCurrentQuestion();
+}
+
+function renderCurrentQuestion() {
+  const q = activeQuiz.questions[activeQuiz.currentIndex];
+  const total = activeQuiz.questions.length;
+  activeQuiz.hintLevel = 0;
+  activeQuiz.answered = false;
+
+  document.getElementById('quiz-counter').textContent = `${activeQuiz.currentIndex + 1} / ${total}`;
+  document.getElementById('quiz-progress-fill').style.width = `${((activeQuiz.currentIndex + 1) / total) * 100}%`;
+  document.getElementById('question-text').textContent = q.text;
+
+  document.getElementById('hint-steps').innerHTML = '';
+  const hintBtn = document.getElementById('btn-next-hint');
+  hintBtn.disabled = false;
+  hintBtn.textContent = '💡 查看提示 (0/3)';
+
+  document.getElementById('quiz-feedback').textContent = '';
+  document.getElementById('btn-next-question').style.display = 'none';
+
+  const optGrid = document.getElementById('options-grid');
+  optGrid.innerHTML = '';
+  const letters = ['A', 'B', 'C', 'D'];
+  q.options.forEach((optText, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'option-btn';
+    btn.innerHTML = `<span class="opt-letter">${letters[idx]}</span><span>${optText}</span>`;
+    btn.onclick = () => submitAnswer(idx, btn);
+    optGrid.appendChild(btn);
+  });
+}
+
+document.getElementById('btn-next-hint').onclick = () => {
+  const q = activeQuiz.questions[activeQuiz.currentIndex];
+  if (activeQuiz.hintLevel >= 3) return;
+  AudioEngine.click();
+  const stageLabels = ['🌱 提示 1/3（生活例子）', '🧭 提示 2/3（解題規則）', '🔑 提示 3/3（關鍵線索）'];
+  const stepDiv = document.createElement('div');
+  stepDiv.className = 'hint-step-item';
+  stepDiv.innerHTML = `<strong>${stageLabels[activeQuiz.hintLevel]}：</strong>${q.hints[activeQuiz.hintLevel]}`;
+  document.getElementById('hint-steps').appendChild(stepDiv);
+
+  activeQuiz.hintLevel++;
+  const hintBtn = document.getElementById('btn-next-hint');
+  hintBtn.textContent = `💡 查看提示 (${activeQuiz.hintLevel}/3)`;
+  if (activeQuiz.hintLevel >= 3) hintBtn.disabled = true;
+};
+
+function submitAnswer(selectedIdx, btnEl) {
+  if (activeQuiz.answered) return;
+  activeQuiz.answered = true;
+
+  const q = activeQuiz.questions[activeQuiz.currentIndex];
+  const allBtns = document.querySelectorAll('#options-grid .option-btn');
+  allBtns.forEach(b => b.disabled = true);
+
+  const feedback = document.getElementById('quiz-feedback');
+  if (selectedIdx === q.correctIndex) {
+    btnEl.classList.add('correct');
+    activeQuiz.correctCount++;
+    state.stars += 1;
+    AudioEngine.correct();
+    feedback.innerHTML = '<span style="color:#34d399;">✨ 答對啦！獲得 1 顆星星 ⭐</span>';
+  } else {
+    btnEl.classList.add('wrong');
+    allBtns[q.correctIndex].classList.add('correct');
+    AudioEngine.wrong();
+    feedback.innerHTML = `<span style="color:#fb7185;">💪 差一點點！正確答案是「${q.options[q.correctIndex]}」</span>`;
+  }
+
+  saveState();
+  renderDashboard();
+
+  const nextBtn = document.getElementById('btn-next-question');
+  nextBtn.style.display = 'inline-block';
+  nextBtn.textContent = activeQuiz.currentIndex + 1 >= activeQuiz.questions.length ? '查看探險成績 🏆' : '下一題 ➔';
+}
+
+document.getElementById('btn-next-question').onclick = () => {
+  AudioEngine.click();
+  if (activeQuiz.currentIndex + 1 < activeQuiz.questions.length) {
+    activeQuiz.currentIndex++;
+    renderCurrentQuestion();
+  } else {
+    finishQuiz();
+  }
+};
+
+document.getElementById('btn-quit-quiz').onclick = () => {
+  if (confirm('確定要中途離開這一關嗎？')) {
+    closeModal('quiz-modal');
+  }
+};
+
+function finishQuiz() {
+  closeModal('quiz-modal');
+  const total = activeQuiz.questions.length;
+  const pct = Math.round((activeQuiz.correctCount / total) * 100);
+  const passed = pct >= 70;
+
+  const resultModal = document.getElementById('result-modal');
+  document.getElementById('result-emoji').textContent = passed ? '🏆' : '⛵';
+  document.getElementById('result-heading').textContent = passed ? '太厲害啦！成功點亮小島關卡！' : '繼續加油！再試一次就能點亮小島！';
+  document.getElementById('result-score-text').textContent = `答對 ${activeQuiz.correctCount} / ${total} 題（正確率 ${pct}%）`;
+
+  const rewardBox = document.getElementById('result-reward-box');
+  if (passed) {
+    AudioEngine.fanfare();
+    const prevBest = state.clearedLevels[activeQuiz.level.id] || 0;
+    state.clearedLevels[activeQuiz.level.id] = Math.max(prevBest, pct);
+    state.stars += 3;
+
+    const node = nodeMeshes[activeQuiz.level.id];
+    if (node) {
+      node.material.color.setHex(0x34d399);
+      node.material.emissive.setHex(0x059669);
+    }
+
+    const clearedTotal = Object.keys(state.clearedLevels).length;
+    if (clearedTotal >= 2 && !state.unlockedGear.includes('crown')) state.unlockedGear.push('crown');
+    if (clearedTotal >= 4 && !state.unlockedGear.includes('rocket')) state.unlockedGear.push('rocket');
+    if (clearedTotal >= 8 && !state.unlockedGear.includes('trophy')) state.unlockedGear.push('trophy');
+
+    saveState();
+    renderDashboard();
+
+    rewardBox.innerHTML = `
+      <div style="font-size:38px;">${activeQuiz.level.stamp.emoji}</div>
+      <div>
+        <div style="font-size:12px; color:#34d399; font-weight:800;">獲得紀念郵票 ＋ 額外 3 顆星星！</div>
+        <div style="font-size:16px; font-weight:900; color:#fff;">${activeQuiz.level.stamp.name}</div>
+      </div>
+    `;
+  } else {
+    rewardBox.innerHTML = `
+      <div style="font-size:32px;">🦉</div>
+      <div style="font-size:13px; color:#cbd5e1;">答對達 70% 即可收集<strong>【${activeQuiz.level.stamp.name}】</strong>，答題時記得善用左下角的「三段提示」喔！</div>
+    `;
+  }
+
+  resultModal.classList.add('open');
+}
+
+/* ============================================================================
+   8. 神秘寶箱、郵票收集冊與裝備櫃
+   ============================================================================ */
+function openMysteryChest() {
+  AudioEngine.fanfare();
+  chestMesh.visible = false;
+  document.getElementById('chest-banner').style.display = 'none';
+
+  state.stars += 5;
+  const chestGears = ['spyglass', 'lantern'];
+  const newGearId = chestGears.find(id => !state.unlockedGear.includes(id));
+  if (newGearId) state.unlockedGear.push(newGearId);
+  saveState();
+  renderDashboard();
+
+  const gearInfo = newGearId ? GEAR_ITEMS.find(g => g.id === newGearId) : null;
+  document.getElementById('result-emoji').textContent = '🎁';
+  document.getElementById('result-heading').textContent = '開啟海上神秘寶箱！';
+  document.getElementById('result-score-text').textContent = '獲得獎勵：5 顆冒險星星 ⭐';
+  document.getElementById('result-reward-box').innerHTML = gearInfo ? `
+    <div style="font-size:38px;">${gearInfo.emoji}</div>
+    <div>
+      <div style="font-size:12px; color:#fbbf24; font-weight:800;">解鎖稀有探險裝備！</div>
+      <div style="font-size:16px; font-weight:900; color:#fff;">${gearInfo.name}</div>
+      <div style="font-size:12px; color:#cbd5e1;">${gearInfo.desc}</div>
+    </div>
+  ` : `<div style="font-size:14px; color:#fde68a;">你已經收集齊所有寶箱裝備啦，額外獲得 5 顆星星！</div>`;
+
+  document.getElementById('result-modal').classList.add('open');
+}
+
+document.getElementById('chest-banner').onclick = openMysteryChest;
+
+document.getElementById('btn-open-stamps').onclick = () => {
+  AudioEngine.click();
+  document.getElementById('collection-title').textContent = '📮 島嶼紀念郵票收集冊';
+  document.getElementById('collection-desc').textContent = '每成功點亮一座島嶼關卡（正確率 70% 以上），即可收集該關專屬紀念郵票！';
+  const grid = document.getElementById('collection-grid');
+  grid.innerHTML = '';
+
+  ISLANDS_CONFIG.forEach(isl => {
+    isl.levels.forEach(lvl => {
+      const unlocked = !!state.clearedLevels[lvl.id];
+      const card = document.createElement('div');
+      card.className = 'collect-card' + (unlocked ? ' unlocked' : '');
+      card.innerHTML = `
+        <div style="font-size:32px;">${lvl.stamp.emoji}</div>
+        <div style="font-size:12px; font-weight:800; margin-top:4px; color:#fff;">${lvl.stamp.name}</div>
+        <div style="font-size:10px; color:#94a3b8; margin-top:2px;">${isl.name}・第${lvl.num}關</div>
+      `;
+      grid.appendChild(card);
+    });
+  });
+
+  document.getElementById('collection-modal').classList.add('open');
+};
+
+document.getElementById('btn-open-gear').onclick = () => {
+  AudioEngine.click();
+  document.getElementById('collection-title').textContent = '🎒 探險隊員裝備櫃';
+  document.getElementById('collection-desc').textContent = '點擊已解鎖的裝備，即可佩戴在你的冒險者名牌上！';
+  const grid = document.getElementById('collection-grid');
+  grid.innerHTML = '';
+
+  GEAR_ITEMS.forEach(g => {
+    const unlocked = state.unlockedGear.includes(g.id);
+    const equipped = state.equippedGear === g.id;
+    const card = document.createElement('div');
+    card.className = 'collect-card' + (unlocked ? ' unlocked' : '') + (equipped ? ' equipped' : '');
+    card.style.cursor = unlocked ? 'pointer' : 'default';
+    card.innerHTML = `
+      <div style="font-size:34px;">${g.emoji}</div>
+      <div style="font-size:13px; font-weight:800; margin-top:4px; color:#fff;">${g.name}</div>
+      <div style="font-size:11px; color:#cbd5e1; margin-top:2px;">${unlocked ? (equipped ? '✅ 佩戴中' : '點擊佩戴') : g.desc}</div>
+    `;
+    if (unlocked) {
+      card.onclick = () => {
+        AudioEngine.click();
+        state.equippedGear = g.id;
+        saveState();
+        renderDashboard();
+        document.getElementById('btn-open-gear').click();
+      };
+    }
+    grid.appendChild(card);
+  });
+
+  document.getElementById('collection-modal').classList.add('open');
+};
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+document.getElementById('btn-reset-cam').onclick = () => {
+  AudioEngine.click();
+  cameraAngle = 0;
+  cameraDistance = 21;
+  cameraHeight = 14;
+  updateCameraPosition();
+};
+
+document.getElementById('btn-sound').onclick = () => {
+  state.soundOn = !state.soundOn;
+  saveState();
+  document.getElementById('btn-sound').textContent = state.soundOn ? '🔊 音效' : '🔇 靜音';
+};
+
+document.getElementById('player-avatar-btn').onclick = openSetupModal;
+
+/* ============================================================================
+   9. 初始化啟動
+   ============================================================================ */
+loadState();
+document.getElementById('btn-sound').textContent = state.soundOn ? '🔊 音效' : '🔇 靜音';
+initThree();
+renderDashboard();
+if (!state.setupDone) {
+  openSetupModal();
+}
+</script>
+</body>
+</html>
