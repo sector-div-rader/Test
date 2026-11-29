@@ -1,10 +1,9 @@
 /* ============================================================================
-   js/app.js — 遊戲主邏輯、SVG 向量頭像渲染、三段式漸進提示與存檔系統
+   js/app.js — 遊戲主邏輯、3D/2D 視圖切換、音效即時喚醒與存檔系統
    ============================================================================ */
 (function () {
   const STORAGE_KEY = 'p1_island_explorer_v2';
 
-  // 預設遊戲狀態
   window.AppState = {
     setupDone: false,
     name: '小探險家',
@@ -20,9 +19,6 @@
     sfxOn: true
   };
 
-  /* --------------------------------------------------------------------------
-     精緻 SVG 向量角色插畫生成器（取代純 Emoji 頭像）
-     -------------------------------------------------------------------------- */
   const ROLE_LABELS = {
     captain: '海島小船長',
     mage: '森林小法師',
@@ -31,7 +27,7 @@
 
   function getRoleSVG(role) {
     if (role === 'mage') {
-      return `<svg viewBox="0 0 64 64" width="100%" height="100%">
+      return `<svg viewBox="0 0 64 64" width="44" height="44">
         <defs><linearGradient id="gMage" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#8b5cf6"/><stop offset="100%" stop-color="#4c1d95"/></linearGradient></defs>
         <circle cx="32" cy="36" r="16" fill="#fed7aa"/>
         <circle cx="26" cy="35" r="2.2" fill="#1e293b"/><circle cx="38" cy="35" r="2.2" fill="#1e293b"/>
@@ -42,7 +38,7 @@
       </svg>`;
     }
     if (role === 'pilot') {
-      return `<svg viewBox="0 0 64 64" width="100%" height="100%">
+      return `<svg viewBox="0 0 64 64" width="44" height="44">
         <circle cx="32" cy="35" r="16" fill="#fed7aa"/>
         <path d="M16 34 C16 17, 48 17, 48 34 L48 42 L43 42 L43 32 L21 32 L21 42 L16 42 Z" fill="#92400e"/>
         <rect x="19" y="20" width="11" height="8" rx="3" fill="#38bdf8" stroke="#f8fafc" stroke-width="2"/>
@@ -52,8 +48,7 @@
         <path d="M20 50 L44 50 L49 58 L36 53 L20 53 Z" fill="#f8fafc"/>
       </svg>`;
     }
-    // 預設：海島小船長
-    return `<svg viewBox="0 0 64 64" width="100%" height="100%">
+    return `<svg viewBox="0 0 64 64" width="44" height="44">
       <circle cx="32" cy="36" r="16" fill="#fed7aa"/>
       <circle cx="26" cy="35" r="2.2" fill="#1e293b"/><circle cx="38" cy="35" r="2.2" fill="#1e293b"/>
       <circle cx="22" cy="39" r="2.5" fill="#fb7185" opacity="0.55"/><circle cx="42" cy="39" r="2.5" fill="#fb7185" opacity="0.55"/>
@@ -64,9 +59,6 @@
     </svg>`;
   }
 
-  /* --------------------------------------------------------------------------
-     本地進度讀寫與題庫取得輔助
-     -------------------------------------------------------------------------- */
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -99,9 +91,68 @@
     }
   }
 
-  /* --------------------------------------------------------------------------
-     儀表板 UI 渲染
-     -------------------------------------------------------------------------- */
+  function buildLevelCardsHTML(island) {
+    const st = window.AppState;
+    return island.levels
+      .map(lvl => {
+        const qList = getQuestionsForLevel(lvl);
+        const isAvailable = qList.length > 0;
+        const bestPct = st.clearedLevels[lvl.id];
+        return `
+          <div class="level-card ${bestPct ? 'cleared' : ''}">
+            <div class="level-header">
+              <div class="level-num">${bestPct ? '★' : lvl.num}</div>
+              <div class="level-title-wrap">
+                <div class="level-title">${lvl.title}</div>
+                <div class="level-desc">${lvl.desc}</div>
+              </div>
+              <div class="level-stamp-tag">
+                <span>${lvl.stamp.emoji}</span>
+                <span>${bestPct ? '已獲郵票 ' + bestPct + '%' : lvl.stamp.name}</span>
+              </div>
+            </div>
+            <div class="level-footer">
+              ${
+                isAvailable
+                  ? `
+                <button class="play-btn quick btn-3d" data-isl="${island.id}" data-lvl="${lvl.id}" data-cnt="10">⚡ 快速挑戰 (10題)</button>
+                <button class="play-btn full btn-3d" data-isl="${island.id}" data-lvl="${lvl.id}" data-cnt="${qList.length}">🔥 全制霸 (${qList.length}題)</button>
+              `
+                  : `
+                <button class="play-btn locked" disabled>🔒 待擴充題庫（${island.book}）</button>
+              `
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function bindLevelButtons(containerEl, closePopupBeforeStart = false) {
+    containerEl.querySelectorAll('.play-btn[data-lvl]').forEach(btn => {
+      btn.onclick = () => {
+        if (closePopupBeforeStart) {
+          document.getElementById('island-levels-modal').classList.remove('open');
+        }
+        openGuideModal(btn.dataset.isl, btn.dataset.lvl, parseInt(btn.dataset.cnt, 10));
+      };
+    });
+  }
+
+  function updateAudioButtonsUI() {
+    const bgmBtn = document.getElementById('btn-bgm');
+    const sfxBtn = document.getElementById('btn-sfx');
+    if (bgmBtn) {
+      bgmBtn.textContent = window.AppState.bgmOn ? '🎶 音樂開' : '🔇 音樂關';
+      bgmBtn.classList.toggle('muted-hint', !window.AppState.bgmOn);
+    }
+    if (sfxBtn) {
+      sfxBtn.textContent = window.AppState.sfxOn ? '🔊 音效開' : '🔈 音效關';
+      sfxBtn.classList.toggle('muted-hint', !window.AppState.sfxOn);
+    }
+  }
+
   function renderDashboard() {
     const st = window.AppState;
     const islands = window.ISLANDS_CONFIG || [];
@@ -122,7 +173,6 @@
     const clearedCount = Object.keys(st.clearedLevels).length;
     document.getElementById('stamp-count').textContent = `${clearedCount}/24`;
 
-    // 計算已開放關卡總探索度
     let openLevelCount = 0;
     islands.forEach(isl => {
       isl.levels.forEach(l => {
@@ -132,13 +182,11 @@
     const progressPct = openLevelCount > 0 ? Math.min(100, Math.round((clearedCount / openLevelCount) * 100)) : 0;
     document.getElementById('total-progress-text').textContent = `${progressPct}%`;
 
-    // 寶箱橫幅顯示
     const chestBanner = document.getElementById('chest-banner');
     if (chestBanner) {
       chestBanner.style.display = st.chestOpened ? 'none' : 'flex';
     }
 
-    // 渲染科目島嶼分頁按鈕
     const tabsWrap = document.getElementById('island-tabs');
     tabsWrap.innerHTML = '';
     islands.forEach(isl => {
@@ -151,60 +199,25 @@
         <span>${isl.name}</span>
         <span class="tab-badge">${isReady ? clearedInIsl + '/4' : '預告'}</span>
       `;
-      btn.onclick = () => selectIsland(isl.id);
+      btn.onclick = () => selectIsland(isl.id, false);
       tabsWrap.appendChild(btn);
     });
 
-    // 渲染當前島嶼關卡卡片
     const currentIsland = islands.find(i => i.id === st.currentIslandId) || islands[0];
     const levelsWrap = document.getElementById('levels-container');
-    levelsWrap.innerHTML = '';
-
-    if (currentIsland) {
-      currentIsland.levels.forEach(lvl => {
-        const qList = getQuestionsForLevel(lvl);
-        const isAvailable = qList.length > 0;
-        const bestPct = st.clearedLevels[lvl.id];
-
-        const card = document.createElement('div');
-        card.className = 'level-card' + (bestPct ? ' cleared' : '');
-        card.innerHTML = `
-          <div class="level-header">
-            <div class="level-num">${bestPct ? '★' : lvl.num}</div>
-            <div class="level-title-wrap">
-              <div class="level-title">${lvl.title}</div>
-              <div class="level-desc">${lvl.desc}</div>
-            </div>
-            <div class="level-stamp-tag">
-              <span>${lvl.stamp.emoji}</span>
-              <span>${bestPct ? '已獲郵票 ' + bestPct + '%' : lvl.stamp.name}</span>
-            </div>
-          </div>
-          <div class="level-footer">
-            ${isAvailable ? `
-              <button class="play-btn quick btn-3d" data-isl="${currentIsland.id}" data-lvl="${lvl.id}" data-cnt="10">⚡ 快速挑戰 (10題)</button>
-              <button class="play-btn full btn-3d" data-isl="${currentIsland.id}" data-lvl="${lvl.id}" data-cnt="${qList.length}">🔥 全制霸 (${qList.length}題)</button>
-            ` : `
-              <button class="play-btn locked" disabled>🔒 待擴充題庫（${currentIsland.book}）</button>
-            `}
-          </div>
-        `;
-        levelsWrap.appendChild(card);
-      });
-
-      levelsWrap.querySelectorAll('.play-btn[data-lvl]').forEach(btn => {
-        btn.onclick = () => {
-          openGuideModal(btn.dataset.isl, btn.dataset.lvl, parseInt(btn.dataset.cnt, 10));
-        };
-      });
+    if (currentIsland && levelsWrap) {
+      levelsWrap.innerHTML = buildLevelCardsHTML(currentIsland);
+      bindLevelButtons(levelsWrap, false);
     }
+
+    updateAudioButtonsUI();
 
     if (window.Scene3D) {
       window.Scene3D.syncState(st, islands, banks);
     }
   }
 
-  function selectIsland(islandId) {
+  function selectIsland(islandId, openPopup = false) {
     sfx('sail');
     window.AppState.currentIslandId = islandId;
     saveState();
@@ -212,10 +225,24 @@
       window.Scene3D.sailToIsland(islandId);
     }
     renderDashboard();
+
+    if (openPopup) {
+      const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
+      if (!isl) return;
+      const isReady = isl.ready || isl.levels.some(l => getQuestionsForLevel(l).length > 0);
+      document.getElementById('modal-island-title').textContent = `${isl.icon} ${isl.name}｜關卡挑戰`;
+      document.getElementById('modal-island-sub').textContent = isReady
+        ? '請選擇要挑戰的關卡（答對達 70% 即可收集紀念郵票）：'
+        : `【${isl.book}】即將開放，你可以先選擇中文島、數學島或音樂島進行挑戰喔！`;
+      const listEl = document.getElementById('modal-levels-list');
+      listEl.innerHTML = buildLevelCardsHTML(isl);
+      bindLevelButtons(listEl, true);
+      document.getElementById('island-levels-modal').classList.add('open');
+    }
   }
 
   function handleDirect3DLevelClick(islandId, levelId) {
-    selectIsland(islandId);
+    selectIsland(islandId, false);
     const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
     if (!isl) return;
     const lvl = isl.levels.find(l => l.id === levelId);
@@ -223,6 +250,8 @@
     const qList = getQuestionsForLevel(lvl);
     if (qList.length > 0) {
       openGuideModal(islandId, levelId, 10);
+    } else {
+      selectIsland(islandId, true);
     }
   }
 
@@ -248,7 +277,6 @@
     document.getElementById('input-name').value = st.name === '小探險家' ? '' : st.name;
     document.getElementById('input-class').value = st.className;
 
-    // 渲染職業卡片 SVG
     document.querySelectorAll('.role-card').forEach(card => {
       const r = card.dataset.role;
       const svgHolder = card.querySelector('.role-svg-box');
@@ -292,7 +320,7 @@
         renderDashboard();
         sfx('fanfare');
         if (window.AudioEngine && window.AppState.bgmOn) {
-          window.AudioEngine.setBGM('explore');
+          window.AudioEngine.setBGM('explore', true);
         }
       }
     };
@@ -310,7 +338,7 @@
   }
 
   /* --------------------------------------------------------------------------
-     入關前「冒險錦囊」與三段式漸進提示答題系統
+     冒險錦囊與三段式漸進提示答題系統
      -------------------------------------------------------------------------- */
   let activeQuiz = {
     island: null,
@@ -360,7 +388,7 @@
   function startQuiz(isl, lvl, qBank, count) {
     sfx('sail');
     if (window.AudioEngine && window.AppState.bgmOn) {
-      window.AudioEngine.setBGM('quiz');
+      window.AudioEngine.setBGM('quiz', true);
     }
 
     const picked = shuffleArray(qBank).slice(0, Math.min(count, qBank.length));
@@ -455,7 +483,7 @@
   function finishQuiz() {
     closeModal('quiz-modal');
     if (window.AudioEngine && window.AppState.bgmOn) {
-      window.AudioEngine.setBGM('explore');
+      window.AudioEngine.setBGM('explore', true);
     }
 
     const total = activeQuiz.questions.length;
@@ -505,9 +533,6 @@
     document.getElementById('result-modal').classList.add('open');
   }
 
-  /* --------------------------------------------------------------------------
-     神秘寶箱、郵票收集冊與裝備櫃
-     -------------------------------------------------------------------------- */
   function openMysteryChest() {
     const st = window.AppState;
     if (st.chestOpened) return;
@@ -532,7 +557,7 @@
       <div>
         <div style="font-size:12px; color:#fbbf24; font-weight:800;">解鎖探險裝備！</div>
         <div style="font-size:15px; font-weight:900; color:#fff;">星光望遠鏡 ＋ 寶島祝福燈籠</div>
-        <div style="font-size:12px; color:#cbd5e1;">可於右下角「裝備櫃」隨時換上！</div>
+        <div style="font-size:12px; color:#cbd5e1;">可於下方「裝備櫃」隨時換上！</div>
       </div>
     `;
     document.getElementById('result-modal').classList.add('open');
@@ -603,14 +628,10 @@
     document.getElementById(id).classList.remove('open');
   };
 
-  /* --------------------------------------------------------------------------
-     啟動綁定
-     -------------------------------------------------------------------------- */
   window.addEventListener('DOMContentLoaded', () => {
     loadState();
     bindSetupEvents();
 
-    // 提示站按鈕
     document.getElementById('btn-next-hint').onclick = () => {
       const q = activeQuiz.questions[activeQuiz.currentIndex];
       if (!q || activeQuiz.hintLevel >= 3) return;
@@ -641,7 +662,7 @@
       if (confirm('確定要中途離開這一關嗎？')) {
         closeModal('quiz-modal');
         if (window.AudioEngine && window.AppState.bgmOn) {
-          window.AudioEngine.setBGM('explore');
+          window.AudioEngine.setBGM('explore', true);
         }
       }
     };
@@ -656,44 +677,47 @@
       if (window.Scene3D) window.Scene3D.resetCamera();
     };
 
-    // 背景音樂與音效獨立開關
-    const bgmBtn = document.getElementById('btn-bgm');
-    const sfxBtn = document.getElementById('btn-sfx');
-    bgmBtn.textContent = window.AppState.bgmOn ? '🎶 音樂開' : '🔇 音樂關';
-    sfxBtn.textContent = window.AppState.sfxOn ? '🔊 音效開' : '🔈 音效關';
+    const toggleViewBtn = document.getElementById('btn-toggle-view');
+    if (toggleViewBtn) {
+      toggleViewBtn.onclick = () => {
+        sfx('click');
+        if (window.Scene3D) {
+          const now3D = window.Scene3D.toggleViewMode();
+          toggleViewBtn.textContent = now3D ? '🌐 2D海圖' : '🧊 3D海域';
+        }
+      };
+    }
 
-    bgmBtn.onclick = () => {
+    document.getElementById('btn-bgm').onclick = () => {
       window.AppState.bgmOn = !window.AppState.bgmOn;
       saveState();
-      bgmBtn.textContent = window.AppState.bgmOn ? '🎶 音樂開' : '🔇 音樂關';
+      updateAudioButtonsUI();
       if (window.AudioEngine) {
-        window.AudioEngine.setBGM(window.AppState.bgmOn ? 'explore' : 'off');
+        window.AudioEngine.unlock();
+        window.AudioEngine.setBGM(window.AppState.bgmOn ? 'explore' : 'off', true);
       }
     };
 
-    sfxBtn.onclick = () => {
+    document.getElementById('btn-sfx').onclick = () => {
       window.AppState.sfxOn = !window.AppState.sfxOn;
       saveState();
-      sfxBtn.textContent = window.AppState.sfxOn ? '🔊 音效開' : '🔈 音效關';
+      updateAudioButtonsUI();
       if (window.AppState.sfxOn) sfx('click');
     };
 
-    // 首次點擊畫面任意處自動喚醒瀏覽器 AudioContext 播放背景音樂
-    const unlockAudio = () => {
-      if (window.AudioEngine && window.AppState.bgmOn) {
-        window.AudioEngine.setBGM('explore');
-      }
-      window.removeEventListener('pointerdown', unlockAudio);
-    };
-    window.addEventListener('pointerdown', unlockAudio);
+    if (window.AudioEngine && window.AppState.bgmOn) {
+      window.AudioEngine.setBGM('explore');
+    }
 
-    // 初始化 3D 場景與儀表板
     if (window.Scene3D) {
       window.Scene3D.init('three-canvas', 'map-section', 'island-labels', {
         onSelectIsland: selectIsland,
         onSelectLevel: handleDirect3DLevelClick,
         onOpenChest: openMysteryChest
       });
+      if (toggleViewBtn) {
+        toggleViewBtn.textContent = window.Scene3D.is3DActive() ? '🌐 2D海圖' : '🧊 3D海域';
+      }
       window.Scene3D.sailToIsland(window.AppState.currentIslandId);
     }
 
