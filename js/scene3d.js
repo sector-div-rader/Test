@@ -1,7 +1,10 @@
 /* ============================================================================
-   js/scene.js — Three.js 3D 跳格群島、立體角色建模與手機自適應鏡頭引擎
+   js/scene.js — 3D WebGL 跳格群島 ＋ WebGL 異常自動切換 2D 動態群島海圖雙引擎
    ============================================================================ */
 window.Scene3D = (function () {
+  let use3D = false;
+  let webglAvailable = false;
+
   let scene, camera, renderer;
   let oceanGeo, oceanBaseZ;
   let lighthouseBeam, lighthouseOwlHead;
@@ -14,8 +17,8 @@ window.Scene3D = (function () {
   const nodeMeshes = {};
   const interactiveTargets = [];
 
-  let boatTargetPos = new THREE.Vector3(-6.5, 0.28, -1.6);
-  let cameraTargetLook = new THREE.Vector3(0, 0.6, 1.0);
+  let boatTargetPos = null;
+  let cameraTargetLook = null;
   let cameraAngle = 0;
   let cameraDistance = 21.5;
   let cameraHeight = 14.2;
@@ -23,14 +26,28 @@ window.Scene3D = (function () {
   let isDragging = false;
   let prevPointer = { x: 0, y: 0 };
   let pointerDownPos = { x: 0, y: 0 };
-  const raycaster = new THREE.Raycaster();
-  const pointerNDC = new THREE.Vector2();
-  const clock = new THREE.Clock();
+  let raycaster = null;
+  let pointerNDC = null;
+  let clock = null;
+
+  let cachedState = null;
+  let cachedIslands = [];
+  let cachedBanks = {};
 
   let callbacks = {
     onSelectIsland: null,
     onSelectLevel: null,
     onOpenChest: null
+  };
+
+  /* 2D 平面座標對照表（百分比位置，保證手機直屏與桌面都 100% 完整顯示） */
+  const POS_2D = {
+    chi:  { left: '22%', top: '34%' },
+    math: { left: '50%', top: '20%' },
+    eng:  { left: '78%', top: '34%' },
+    hum:  { left: '22%', top: '65%' },
+    sci:  { left: '78%', top: '65%' },
+    mus:  { left: '50%', top: '81%' }
   };
 
   function getDefaultCamDistance(width) {
@@ -39,24 +56,144 @@ window.Scene3D = (function () {
 
   function init(canvasId, containerId, labelsContainerId, userCallbacks) {
     callbacks = { ...callbacks, ...userCallbacks };
+    cachedIslands = window.ISLANDS_CONFIG || [];
+
     const canvas = document.getElementById(canvasId);
     const container = document.getElementById(containerId);
+
+    // 嘗試啟動 3D WebGL 引擎；若瀏覽器無 Three.js 或 WebGL 資源已滿，自動降級為 2D 動態海圖
+    if (typeof window.THREE !== 'undefined' && canvas && container) {
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        webglAvailable = true;
+        use3D = true;
+      } catch (err) {
+        console.warn('WebGL 無法建立，自動切換至 2D 動態群島海圖模式：', err);
+        webglAvailable = false;
+        use3D = false;
+      }
+    }
+
+    if (use3D) {
+      init3DEngine(canvas, container, labelsContainerId);
+    } else {
+      activate2DMode();
+    }
+  }
+
+  /* ==========================================================================
+     2D 動態群島海圖模式（零 WebGL 依賴，100% 顯示小島、寶箱與小船）
+     ========================================================================== */
+  function activate2DMode() {
+    use3D = false;
+    const canvas = document.getElementById('three-canvas');
+    const labels = document.getElementById('island-labels');
+    const fbLayer = document.getElementById('fallback-2d-layer');
+    const tipEl = document.getElementById('map-tip-text');
+
+    if (canvas) canvas.style.display = 'none';
+    if (labels) labels.style.display = 'none';
+    if (fbLayer) fbLayer.style.display = 'block';
+    if (tipEl) tipEl.textContent = '👆 點擊任何小島，立即揚帆開啟該島 4 關挑戰！';
+
+    render2DLayer();
+  }
+
+  function render2DLayer() {
+    const fbLayer = document.getElementById('fallback-2d-layer');
+    if (!fbLayer) return;
+
+    const currentId = (window.AppState && window.AppState.currentIslandId) || 'chi';
+    const chestOpened = window.AppState && window.AppState.chestOpened;
+    const boatPos = POS_2D[currentId] || POS_2D.chi;
+
+    let html = `
+      <div class="fb-lighthouse" title="貓頭鷹燈塔">
+        🗼<span>智慧燈塔</span>
+      </div>
+      <div id="fb-boat-el" class="fb-boat" style="left: ${boatPos.left}; top: calc(${boatPos.top} + 36px);">⛵</div>
+    `;
+
+    if (!chestOpened) {
+      html += `<div id="fb-chest-el" class="fb-chest" title="點擊開啟神秘寶箱">🎁</div>`;
+    }
+
+    (window.ISLANDS_CONFIG || []).forEach(isl => {
+      const p = POS_2D[isl.id] || { left: '50%', top: '50%' };
+      const isReady = isl.ready || isl.levels.some(
+        l => (cachedBanks[l.id] && cachedBanks[l.id].length > 0) || (l.questions && l.questions.length > 0)
+      );
+      const isActive = isl.id === currentId;
+      html += `
+        <div class="fb-island-node ${isReady ? '' : 'locked-isl'} ${isActive ? 'active' : ''}"
+             data-isl="${isl.id}"
+             style="left: ${p.left}; top: ${p.top};">
+          <div class="fb-island-disc">${isl.icon}</div>
+          <div class="fb-island-pill">${isl.name}</div>
+        </div>
+      `;
+    });
+
+    fbLayer.innerHTML = html;
+
+    fbLayer.querySelectorAll('.fb-island-node').forEach(node => {
+      node.onclick = () => {
+        if (callbacks.onSelectIsland) callbacks.onSelectIsland(node.dataset.isl, true);
+      };
+    });
+
+    const chestEl = document.getElementById('fb-chest-el');
+    if (chestEl) {
+      chestEl.onclick = () => {
+        if (callbacks.onOpenChest) callbacks.onOpenChest();
+      };
+    }
+  }
+
+  function toggleViewMode() {
+    if (!webglAvailable) {
+      alert('目前瀏覽器不支援 3D WebGL（可能開啟過多分頁），已自動為你啟用順暢 2D 海圖模式！');
+      return false;
+    }
+    use3D = !use3D;
+    const canvas = document.getElementById('three-canvas');
+    const labels = document.getElementById('island-labels');
+    const fbLayer = document.getElementById('fallback-2d-layer');
+    const tipEl = document.getElementById('map-tip-text');
+
+    if (use3D) {
+      if (fbLayer) fbLayer.style.display = 'none';
+      if (canvas) canvas.style.display = 'block';
+      if (labels) labels.style.display = 'block';
+      if (tipEl) tipEl.textContent = '👆 拖曳旋轉海域・點擊任何 3D 小島開啟 4 關挑戰！';
+    } else {
+      activate2DMode();
+    }
+    return use3D;
+  }
+
+  /* ==========================================================================
+     3D WebGL 群島引擎
+     ========================================================================== */
+  function init3DEngine(canvas, container, labelsContainerId) {
+    boatTargetPos = new THREE.Vector3(-6.5, 0.28, -1.6);
+    cameraTargetLook = new THREE.Vector3(0, 0.6, 1.0);
+    raycaster = new THREE.Raycaster();
+    pointerNDC = new THREE.Vector2();
+    clock = new THREE.Clock();
 
     scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x081426, 0.017);
 
-    cameraDistance = getDefaultCamDistance(container.clientWidth);
-    camera = new THREE.PerspectiveCamera(
-      42,
-      container.clientWidth / container.clientHeight,
-      0.1,
-      140
-    );
+    const w = container.clientWidth || window.innerWidth;
+    const h = container.clientHeight || 320;
+    cameraDistance = getDefaultCamDistance(w);
+
+    camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 140);
     updateCameraPosition(true);
 
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(w, h);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
     const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.15);
     scene.add(hemiLight);
@@ -79,7 +216,7 @@ window.Scene3D = (function () {
     setupControls(canvas);
 
     window.addEventListener('resize', () => {
-      if (!container.clientWidth || !container.clientHeight) return;
+      if (!use3D || !container.clientWidth || !container.clientHeight) return;
       camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(container.clientWidth, container.clientHeight);
@@ -89,7 +226,7 @@ window.Scene3D = (function () {
   }
 
   function buildDynamicOcean() {
-    oceanGeo = new THREE.PlaneGeometry(110, 110, 34, 34);
+    oceanGeo = new THREE.PlaneGeometry(110, 110, 32, 32);
     const posAttr = oceanGeo.attributes.position;
     oceanBaseZ = new Float32Array(posAttr.count);
     for (let i = 0; i < posAttr.count; i++) {
@@ -180,7 +317,6 @@ window.Scene3D = (function () {
     roof.position.y = 4.95;
     group.add(roof);
 
-    // 3D 貓頭鷹博士
     const owl = new THREE.Group();
     owl.position.set(0, 3.85, 0.72);
     owl.scale.setScalar(0.55);
@@ -235,7 +371,6 @@ window.Scene3D = (function () {
 
     owl.add(lighthouseOwlHead);
     group.add(owl);
-
     scene.add(group);
   }
 
@@ -424,14 +559,6 @@ window.Scene3D = (function () {
     bow.position.set(0, 0.2, 1.15);
     boatGroup.add(bow);
 
-    const lifebuoy = new THREE.Mesh(
-      new THREE.TorusGeometry(0.2, 0.06, 8, 14),
-      new THREE.MeshStandardMaterial({ color: 0xef4444 })
-    );
-    lifebuoy.rotation.y = Math.PI / 2;
-    lifebuoy.position.set(0.5, 0.25, 0);
-    boatGroup.add(lifebuoy);
-
     const mast = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.05, 1.45, 6),
       new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
@@ -464,27 +591,19 @@ window.Scene3D = (function () {
   }
 
   function setCharacterRole(role) {
-    if (!characterGroup) return;
+    if (!use3D || !characterGroup) return;
     while (characterGroup.children.length > 0) {
       characterGroup.remove(characterGroup.children[0]);
     }
 
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xfed7aa, flatShading: true });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-
     const outfitColors = { captain: 0x1d4ed8, mage: 0x7c3aed, pilot: 0x0284c7 };
     const bodyMat = new THREE.MeshStandardMaterial({ color: outfitColors[role] || 0x1d4ed8, flatShading: true });
 
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.46, 10), bodyMat);
     torso.position.y = 0.25;
     characterGroup.add(torso);
-
-    [-0.27, 0.27].forEach(ax => {
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.32, 6), bodyMat);
-      arm.position.set(ax, 0.28, 0.05);
-      arm.rotation.z = ax < 0 ? 0.35 : -0.35;
-      characterGroup.add(arm);
-    });
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), skinMat);
     head.position.y = 0.68;
@@ -505,28 +624,14 @@ window.Scene3D = (function () {
       hatCrown.position.y = 1.03;
       characterGroup.add(hatCrown);
 
-      const badge = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
-      badge.position.set(0, 1.03, 0.16);
-      characterGroup.add(badge);
-
       const cape = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.45, 0.06), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
       cape.position.set(0, 0.26, -0.22);
       cape.rotation.x = 0.22;
       characterGroup.add(cape);
-
-      const spyglass = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.36, 8), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
-      spyglass.rotation.x = Math.PI / 2.4;
-      spyglass.position.set(0.3, 0.42, 0.22);
-      characterGroup.add(spyglass);
     } else if (role === 'mage') {
       const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.62, 10), new THREE.MeshStandardMaterial({ color: 0x6d28d9, flatShading: true }));
       hatCone.position.y = 1.18;
-      hatCone.rotation.z = -0.12;
       characterGroup.add(hatCone);
-
-      const hatRim = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.05, 12), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
-      hatRim.position.y = 0.91;
-      characterGroup.add(hatRim);
 
       const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.85, 6), new THREE.MeshStandardMaterial({ color: 0x92400e }));
       staff.position.set(0.34, 0.42, 0.12);
@@ -539,13 +644,6 @@ window.Scene3D = (function () {
       const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.305, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65), new THREE.MeshStandardMaterial({ color: 0x78350f, flatShading: true }));
       helmet.position.y = 0.7;
       characterGroup.add(helmet);
-
-      [-0.1, 0.1].forEach(gx => {
-        const goggle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 10), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5 }));
-        goggle.rotation.x = Math.PI / 2;
-        goggle.position.set(gx, 0.86, 0.25);
-        characterGroup.add(goggle);
-      });
 
       const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.055, 6, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
       scarf.rotation.x = Math.PI / 2;
@@ -564,15 +662,6 @@ window.Scene3D = (function () {
     box.userData = { isChest: true };
     chestGroup.add(box);
     interactiveTargets.push(box);
-
-    const goldBand = new THREE.Mesh(
-      new THREE.BoxGeometry(0.98, 0.16, 0.76),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a })
-    );
-    goldBand.position.y = 0.48;
-    goldBand.userData = { isChest: true };
-    chestGroup.add(goldBand);
-    interactiveTargets.push(goldBand);
 
     chestGroup.position.set(0, 0.12, 4.4);
     scene.add(chestGroup);
@@ -601,6 +690,7 @@ window.Scene3D = (function () {
   }
 
   function triggerCelebration(islandId) {
+    if (!use3D || !scene) return;
     const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
     const origin = isl
       ? new THREE.Vector3(isl.pos.x, 2.6, isl.pos.z)
@@ -628,6 +718,15 @@ window.Scene3D = (function () {
   }
 
   function syncState(state, islandsConfig, questionBanks) {
+    cachedState = state;
+    cachedIslands = islandsConfig;
+    cachedBanks = questionBanks;
+
+    if (!use3D) {
+      render2DLayer();
+      return;
+    }
+
     islandsConfig.forEach(isl => {
       const hasBank = isl.levels.some(
         l => (questionBanks[l.id] && questionBanks[l.id].length > 0) || (l.questions && l.questions.length > 0)
@@ -663,11 +762,20 @@ window.Scene3D = (function () {
   function sailToIsland(islandId) {
     const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
     if (!isl) return;
-    boatTargetPos.set(isl.pos.x, 0.28, isl.pos.z + 2.75);
-    cameraTargetLook.set(isl.pos.x * 0.22, 0.6, isl.pos.z * 0.22 + 0.6);
+
+    if (!use3D) {
+      render2DLayer();
+      return;
+    }
+
+    if (boatTargetPos && cameraTargetLook) {
+      boatTargetPos.set(isl.pos.x, 0.28, isl.pos.z + 2.75);
+      cameraTargetLook.set(isl.pos.x * 0.22, 0.6, isl.pos.z * 0.22 + 0.6);
+    }
   }
 
   function resetCamera() {
+    if (!use3D || !renderer) return;
     cameraAngle = 0;
     cameraDistance = getDefaultCamDistance(renderer.domElement.clientWidth);
     cameraHeight = 14.2;
@@ -695,13 +803,14 @@ window.Scene3D = (function () {
     const canvas = renderer.domElement;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
+    if (!w || !h) return;
+
     (window.ISLANDS_CONFIG || []).forEach(isl => {
       const el = document.getElementById('tag-' + isl.id);
       if (!el) return;
       const vec = new THREE.Vector3(isl.pos.x, 3.05, isl.pos.z);
       vec.project(camera);
 
-      // 若小島在鏡頭後方則隱藏標籤
       if (vec.z > 1) {
         el.style.display = 'none';
         return;
@@ -737,26 +846,16 @@ window.Scene3D = (function () {
     });
 
     window.addEventListener('pointermove', e => {
-      if (isDragging) {
-        const dx = e.clientX - prevPointer.x;
-        const dy = e.clientY - prevPointer.y;
-        cameraAngle -= dx * 0.007;
-        cameraHeight = Math.max(8.5, Math.min(22, cameraHeight + dy * 0.08));
-        prevPointer = { x: e.clientX, y: e.clientY };
-      } else {
-        const rect = canvas.getBoundingClientRect();
-        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-          pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-          pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-          raycaster.setFromCamera(pointerNDC, camera);
-          const hits = raycaster.intersectObjects(interactiveTargets, false);
-          canvas.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
-        }
-      }
+      if (!isDragging || !use3D) return;
+      const dx = e.clientX - prevPointer.x;
+      const dy = e.clientY - prevPointer.y;
+      cameraAngle -= dx * 0.007;
+      cameraHeight = Math.max(8.5, Math.min(22, cameraHeight + dy * 0.08));
+      prevPointer = { x: e.clientX, y: e.clientY };
     });
 
     window.addEventListener('pointerup', e => {
-      if (!isDragging) return;
+      if (!isDragging || !use3D) return;
       isDragging = false;
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       if (dist < 8) {
@@ -779,6 +878,7 @@ window.Scene3D = (function () {
     });
 
     canvas.addEventListener('wheel', e => {
+      if (!use3D) return;
       e.preventDefault();
       cameraDistance = Math.max(13, Math.min(32, cameraDistance + e.deltaY * 0.01));
     }, { passive: false });
@@ -786,6 +886,8 @@ window.Scene3D = (function () {
 
   function animate() {
     requestAnimationFrame(animate);
+    if (!use3D) return;
+
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.getElapsedTime();
 
@@ -803,7 +905,7 @@ window.Scene3D = (function () {
     if (lighthouseBeam) lighthouseBeam.rotation.y = t * 0.7;
     if (lighthouseOwlHead) lighthouseOwlHead.rotation.y = Math.sin(t * 0.9) * 0.45;
 
-    if (boatGroup) {
+    if (boatGroup && boatTargetPos) {
       const moveVec = new THREE.Vector3().subVectors(boatTargetPos, boatGroup.position);
       const dist = Math.hypot(moveVec.x, moveVec.z);
       if (dist > 0.08) {
@@ -821,10 +923,6 @@ window.Scene3D = (function () {
       boatGroup.position.z += (boatTargetPos.z - boatGroup.position.z) * 0.055;
       boatGroup.position.y = 0.22 + Math.sin(t * 3.1) * 0.07;
       boatGroup.rotation.z = Math.sin(t * 2.6) * 0.055;
-
-      if (characterGroup) {
-        characterGroup.position.y = 0.36 + Math.abs(Math.sin(t * 3.5)) * 0.04;
-      }
     }
 
     if (chestGroup && chestGroup.visible) {
@@ -868,8 +966,6 @@ window.Scene3D = (function () {
       p.position.x += p.userData.vx * dt;
       p.position.y += p.userData.vy * dt;
       p.position.z += p.userData.vz * dt;
-      p.rotation.x += 4 * dt;
-      p.rotation.y += 4 * dt;
       p.scale.setScalar(Math.max(0.01, p.userData.life / 1.4));
     }
 
@@ -884,6 +980,8 @@ window.Scene3D = (function () {
     syncState,
     sailToIsland,
     resetCamera,
-    triggerCelebration
+    triggerCelebration,
+    toggleViewMode,
+    is3DActive: () => use3D
   };
 })();
