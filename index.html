@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>小一島嶼探險隊｜3D 互動學習群島（中文・數學・音樂 360題）</title>
   <link rel="stylesheet" href="style.css" />
-  <!-- Three.js 3D 渲染引擎 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 </head>
 <body>
@@ -46,7 +45,7 @@
         <div class="stat-pill prog-pill">
           <span class="stat-ico">🗺️</span>
           <div>
-            <div class="stat-label">已開拓進度</div>
+            <div class="stat-label">總探索度</div>
             <div id="total-progress-text" class="stat-val">0%</div>
           </div>
         </div>
@@ -55,31 +54,29 @@
       <div class="hud-actions">
         <button id="btn-bgm" class="ctrl-btn btn-3d">🎶 音樂開</button>
         <button id="btn-sfx" class="ctrl-btn btn-3d">🔊 音效開</button>
-        <button id="btn-reset-cam" class="ctrl-btn btn-3d" title="重設 3D 海域鏡頭">🧭 置中鏡頭</button>
+        <button id="btn-reset-cam" class="ctrl-btn btn-3d" title="重設 3D 海域鏡頭">🧭 置中</button>
       </div>
     </header>
 
     <!-- ======================================================================
-         主舞台：左側 3D 海域地圖 ＋ 右側科目關卡控制艙
+         主舞台：3D 海域地圖 ＋ 科目關卡控制艙
          ====================================================================== -->
     <main id="main-stage">
-      <!-- 3D 跳格群島視窗 -->
       <section id="map-section">
         <canvas id="three-canvas"></canvas>
         <div id="island-labels"></div>
         <div class="map-tip-badge">
-          🖱️ 拖曳旋轉海域・滾輪縮放・點擊 3D 小島或金色關卡圓台直接出航！
+          👆 點擊任何 3D 小島或標籤，立即開啟該島 4 關挑戰！
         </div>
       </section>
 
-      <!-- 右側冒險控制台 -->
       <aside id="control-panel">
         <!-- 海上神秘寶箱橫幅 -->
         <div id="chest-banner" class="chest-banner btn-3d">
           <div class="chest-ico">🎁</div>
           <div class="chest-text">
             <strong>海面上發現閃亮神秘寶箱！</strong>
-            <span>點擊開啟領取 5 顆星星與稀有裝備</span>
+            <span>點擊領取 5 顆星星與稀有裝備</span>
           </div>
           <span class="chest-go">開啟 ➔</span>
         </div>
@@ -106,6 +103,20 @@
   </div>
 
   <!-- ========================================================================
+       彈窗 0：點擊 3D 小島時即時彈出的「島嶼關卡選單」（手機觸控最順手）
+       ======================================================================== -->
+  <div id="island-levels-modal" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-top-bar">
+        <h2 id="modal-island-title">🎵 音樂島｜關卡挑戰</h2>
+        <button class="close-x btn-3d" onclick="closeModal('island-levels-modal')">✕</button>
+      </div>
+      <p id="modal-island-sub" class="modal-sub">選擇要挑戰的關卡（答對 70% 即可收集紀念郵票）：</p>
+      <div id="modal-levels-list" class="levels-container"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
        彈窗 1：兩步建立冒險者名牌（Setup Modal）
        ======================================================================== -->
   <div id="setup-modal" class="modal-overlay">
@@ -118,7 +129,6 @@
         </div>
       </div>
 
-      <!-- 第一步：選擇 3D 探險角色 -->
       <div id="setup-step-1" class="setup-body">
         <p class="modal-sub">選擇你的專屬 3D 探險隊員造型，小船甲板上的立體公仔會即時換裝喔！</p>
         <div class="role-grid">
@@ -140,7 +150,6 @@
         </div>
       </div>
 
-      <!-- 第二步：填寫姓名與班別 -->
       <div id="setup-step-2" class="setup-body" style="display: none;">
         <p class="modal-sub">請輸入你的探險家名字與班別，製作專屬登船證：</p>
         <div class="form-group">
@@ -214,10 +223,8 @@
         <div id="question-text" class="question-text">題目載入中...</div>
       </div>
 
-      <!-- 四選一立體按鈕區 -->
       <div id="options-grid" class="options-grid"></div>
 
-      <!-- 貓頭鷹三段式漸進提示站 -->
       <div class="hint-station">
         <div class="hint-bar">
           <span>🦉 遇到困難嗎？可按順序打開三段提示：</span>
@@ -226,7 +233,6 @@
         <div id="hint-steps" class="hint-steps"></div>
       </div>
 
-      <!-- 答題回饋與下一題按鈕 -->
       <div class="quiz-bottom-bar">
         <div id="quiz-feedback" class="quiz-feedback"></div>
         <button id="btn-next-question" class="btn-primary btn-3d" style="display: none;">下一題 ➔</button>
@@ -266,14 +272,11 @@
     </div>
   </div>
 
-  <!-- ========================================================================
-       獨立資料與引擎腳本（順序：題庫設定 -> 科目題庫 -> 聲效 -> 3D -> 主程式）
-       ======================================================================== -->
+  <!-- 獨立資料與引擎腳本 -->
   <script src="data/config.js"></script>
   <script src="data/q_chi.js"></script>
   <script src="data/q_math.js"></script>
   <script src="data/q_mus.js"></script>
-  <!-- 日後新增英文、人文、科學題庫時，直接在此下方加入 <script src="data/q_eng.js"></script> 即可 -->
   <script src="js/audio.js"></script>
   <script src="js/scene.js"></script>
   <script src="js/app.js"></script>
