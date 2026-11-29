@@ -1,5 +1,5 @@
 /* ============================================================================
-   js/audio.js — 自家 Web Audio API 合成背景音樂與 8 種情境聲效（手機防靜音強化版）
+   js/audio.js — 自家 Web Audio API 合成陽光木琴音樂與 9 種情境聲效
    ============================================================================ */
 window.AudioEngine = (function () {
   let ctx = null;
@@ -32,7 +32,7 @@ window.AudioEngine = (function () {
       masterGain.gain.value = 0.85;
 
       bgmGain = ctx.createGain();
-      bgmGain.gain.value = 0.28;
+      bgmGain.gain.value = 0.26;
 
       sfxGain = ctx.createGain();
       sfxGain.gain.value = 0.65;
@@ -170,7 +170,7 @@ window.AudioEngine = (function () {
       const white = Math.random() * 2 - 1;
       data[i] = (lastOut + 0.03 * white) / 1.03;
       lastOut = data[i];
-      data[i] *= 2.5;
+      data[i] *= 2.4;
     }
 
     oceanNoiseNode = ac.createBufferSource();
@@ -182,7 +182,7 @@ window.AudioEngine = (function () {
     oceanFilter.frequency.value = 340;
 
     const surfGain = ac.createGain();
-    surfGain.gain.value = 0.14;
+    surfGain.gain.value = 0.13;
 
     oceanNoiseNode.connect(oceanFilter);
     oceanFilter.connect(surfGain);
@@ -316,6 +316,14 @@ window.AudioEngine = (function () {
       case 'wrong':
         playTone(329.63, 0.22, { type: 'sine', gain: 0.25, slideTo: 293.66, delay: 0 });
         playTone(261.63, 0.32, { type: 'sine', gain: 0.25, slideTo: 220.0, delay: 0.18 });
+        break;
+      case 'build':
+        // 建築升級敲擊＋星光落成和弦
+        playNoiseBurst(0.1, { filterType: 'bandpass', freq: 700, gain: 0.24, delay: 0 });
+        playNoiseBurst(0.1, { filterType: 'bandpass', freq: 880, gain: 0.24, delay: 0.14 });
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+          playTone(f, 0.45, { type: 'triangle', gain: 0.26, delay: 0.28 + i * 0.08 });
+        });
         break;
       case 'fanfare':
         const notes = [523.25, 659.25, 783.99, 1046.5];
