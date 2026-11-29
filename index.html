@@ -3,16 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>小一島嶼探險隊｜陽光繪本 3D 學習王國（中文・數學・音樂 360題）</title>
-  <link rel="stylesheet" href="style.css?v=6" />
-  <!-- 主備雙 CDN 載入 Three.js，防止單一 CDN 超時 -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
-          onerror="this.onerror=null;this.src='https://unpkg.com/three@0.128.0/build/three.min.js';"></script>
+  <title>小一島嶼探險隊｜次世代遊戲化學習王國（粵語讀題・三玩法融合）</title>
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <div id="app-shell">
     <!-- ======================================================================
-         頂部探險家護照與王國狀態列（Sunny Storybook HUD）
+         頂部探險家護照與王國狀態列
          ====================================================================== -->
     <header id="top-hud">
       <button id="player-avatar-btn" class="player-card btn-jelly" title="點擊更改探險職業與名牌">
@@ -24,73 +21,62 @@
           </div>
           <div class="player-role-row">
             <span id="player-role-badge" class="role-badge">海島小船長</span>
-            <span class="gear-mini-tag">裝備：<strong id="player-gear-icon">🧭</strong></span>
+            <span class="gear-mini-tag">夥伴：<strong id="player-beast-icon">🥚</strong></span>
           </div>
         </div>
       </button>
 
       <div class="hud-stats">
-        <div class="stat-pill star-pill">
-          <span class="stat-ico">⭐</span>
+        <div class="stat-pill coin-pill">
+          <span class="stat-ico">🪙</span>
           <div>
-            <div class="stat-label">冒險星星</div>
-            <div id="star-count" class="stat-val">0</div>
+            <div class="stat-label">冒險金幣</div>
+            <div id="coin-count" class="stat-val">0</div>
+          </div>
+        </div>
+        <div class="stat-pill beast-pill">
+          <span class="stat-ico">🐉</span>
+          <div>
+            <div class="stat-label">守護神獸</div>
+            <div id="beast-count" class="stat-val">0/6</div>
           </div>
         </div>
         <div class="stat-pill stamp-pill">
-          <span class="stat-ico">🏛️</span>
+          <span class="stat-ico">🏆</span>
           <div>
-            <div class="stat-label">已建王國</div>
+            <div class="stat-label">寶物郵票</div>
             <div id="stamp-count" class="stat-val">0/24</div>
-          </div>
-        </div>
-        <div class="stat-pill prog-pill">
-          <span class="stat-ico">🗺️</span>
-          <div>
-            <div class="stat-label">群島繁榮度</div>
-            <div id="total-progress-text" class="stat-val">0%</div>
           </div>
         </div>
       </div>
 
       <div class="hud-actions">
+        <button id="btn-tts" class="ctrl-btn btn-jelly" title="開關粵語自動讀題">🗣️ 粵語讀題開</button>
         <button id="btn-bgm" class="ctrl-btn btn-jelly">🎶 音樂開</button>
         <button id="btn-sfx" class="ctrl-btn btn-jelly">🔊 音效開</button>
-        <button id="btn-toggle-view" class="ctrl-btn btn-jelly" title="切換 3D 立體海域 / 2.5D 繪本海圖">🗺️ 2.5D海圖</button>
-        <button id="btn-reset-cam" class="ctrl-btn btn-jelly" title="重設海域鏡頭">🧭 置中</button>
       </div>
     </header>
 
     <!-- ======================================================================
-         主舞台：陽光礁湖海域（3D 卡通渲染 ＋ 2.5D 繪本雙引擎）＋ 興建任務艙
+         主舞台：2.5D 商業繪本動態群島海圖 ＋ 冒險任務控制台
          ====================================================================== -->
     <main id="main-stage">
       <section id="map-section">
-        <!-- 陽光天空裝飾雲朵 -->
-        <div class="sky-clouds" aria-hidden="true">
-          <span class="cloud-puff c1">☁️</span>
-          <span class="cloud-puff c2">☁️</span>
-          <span class="cloud-puff c3">⛅</span>
-        </div>
-
-        <canvas id="three-canvas"></canvas>
-        <!-- 2.5D 繪本動態群島海圖層 -->
-        <div id="fallback-2d-layer" class="fallback-2d-layer" style="display: none;"></div>
+        <canvas id="archipelago-canvas"></canvas>
         <div id="island-labels"></div>
-
         <div id="map-tip-text" class="map-tip-badge">
-          ⛵ 點擊任何小島，揚帆答題並親手興建島嶼王國！
+          ⛵ 點擊任何小島，揚帆挑戰四大遊戲關卡、升級戰船並收服神獸！
         </div>
       </section>
 
       <aside id="control-panel">
-        <!-- 貓頭鷹博士動態互動對話氣泡 -->
+        <!-- 貓頭鷹博士互動語氣氣泡 -->
         <div class="owl-companion-bar">
           <div id="owl-mascot-svg" class="owl-mascot-avatar"></div>
           <div class="owl-speech-bubble">
-            <div class="owl-name-tag">🦉 貓頭鷹博士</div>
+            <div class="owl-name-tag">🦉 貓頭鷹博士（支援粵語自動讀題）</div>
             <div id="owl-speech-text" class="owl-speech-text">
-              歡迎登船！每通過 1 關，小島就會起出一座全新地標建築喔！
+              歡迎登船！每座島有 4 種不同遊戲玩法，贏取金幣升級主砲同收服守護神獸吧！
             </div>
           </div>
         </div>
@@ -99,30 +85,33 @@
         <div id="chest-banner" class="chest-banner btn-jelly">
           <div class="chest-ico">🎁</div>
           <div class="chest-text">
-            <strong>海面上漂來閃亮神秘寶箱！</strong>
-            <span>點擊領取 5 顆星星與稀有探險裝備</span>
+            <strong>海面上發現閃亮補給寶箱！</strong>
+            <span>點擊領取 150 枚冒險金幣升級戰船</span>
           </div>
-          <span class="chest-go">開啟 ➔</span>
+          <span class="chest-go">領取 ➔</span>
         </div>
 
         <!-- 六大科目島嶼切換分頁 -->
         <div class="section-label">🏝️ 選擇探險島嶼</div>
         <div id="island-tabs" class="island-tabs"></div>
 
-        <!-- 當前島嶼「4階段興建藍圖進度卡」 -->
+        <!-- 當前島嶼王國興建與守護神獸狀態卡 -->
         <div id="island-build-card" class="island-build-card"></div>
 
-        <!-- 當前島嶼四個關卡卡片列表 -->
-        <div class="section-label">🚩 興建任務（答對 70% 升級建築＋獲郵票）</div>
+        <!-- 當前島嶼四個遊戲關卡卡片列表 -->
+        <div class="section-label">🎮 島嶼遊戲關卡（每關不同玩法・答對 70% 通關）</div>
         <div id="levels-container" class="levels-container"></div>
 
-        <!-- 底部收集冊與裝備櫃捷徑 -->
-        <div class="panel-bottom-bar">
-          <button id="btn-open-stamps" class="dock-btn stamp-dock btn-jelly">
-            📮 紀念郵票冊
+        <!-- 底部三大商業養成系統捷徑 -->
+        <div class="panel-bottom-bar three-cols">
+          <button id="btn-open-upgrade" class="dock-btn upgrade-dock btn-jelly">
+            ⚔️ 升級工坊
           </button>
-          <button id="btn-open-gear" class="dock-btn gear-dock btn-jelly">
-            🎒 探險裝備櫃
+          <button id="btn-open-beasts" class="dock-btn beast-dock btn-jelly">
+            🐉 守護神獸
+          </button>
+          <button id="btn-open-stamps" class="dock-btn stamp-dock btn-jelly">
+            🏆 寶物郵票
           </button>
         </div>
       </aside>
@@ -130,15 +119,15 @@
   </div>
 
   <!-- ========================================================================
-       彈窗 0：點擊小島時彈出的「島嶼興建與關卡選單」
+       彈窗 0：點擊小島時彈出的「島嶼關卡選單」
        ======================================================================== -->
   <div id="island-levels-modal" class="modal-overlay">
     <div class="modal-card">
       <div class="modal-top-bar">
-        <h2 id="modal-island-title">🏮 中文島｜王國興建</h2>
+        <h2 id="modal-island-title">🏮 中文島｜四大遊戲關卡</h2>
         <button class="close-x btn-jelly" onclick="closeModal('island-levels-modal')">✕</button>
       </div>
-      <p id="modal-island-sub" class="modal-sub">選擇要挑戰的關卡（答對達 70% 即可升級建築並收集郵票）：</p>
+      <p id="modal-island-sub" class="modal-sub">每關採用不同動作／策略玩法，答對 70% 即可贏取金幣與收藏品：</p>
       <div id="modal-levels-list" class="levels-container"></div>
     </div>
   </div>
@@ -151,13 +140,13 @@
       <div class="modal-top-bar">
         <h2>⛵ 加入「小一島嶼探險隊」</h2>
         <div class="step-pills">
-          <span id="step-pill-1" class="step-pill active">1. 選角色</span>
+          <span id="step-pill-1" class="step-pill active">1. 選職業</span>
           <span id="step-pill-2" class="step-pill">2. 填護照</span>
         </div>
       </div>
 
       <div id="setup-step-1" class="setup-body">
-        <p class="modal-sub">選擇你的專屬探險隊員，小船上的公仔會即時換裝陪你出海！</p>
+        <p class="modal-sub">選擇你的專屬探險隊員，陪你駕駛戰船挑戰四大遊戲關卡！</p>
         <div class="role-grid">
           <div class="role-card selected" data-role="captain">
             <div class="role-svg-box"></div>
@@ -188,7 +177,7 @@
           <input id="input-class" type="text" maxlength="8" placeholder="例如：1B" value="1B" />
         </div>
         <div class="preview-note">
-          🌟 已開放興建：<strong>🏮 中文島（120題）</strong>、<strong>🔢 數學島（120題）</strong>、<strong>🎵 音樂島（120題）</strong>，合共 360 題等你打造繁榮王國！
+          🗣️ 內建<strong>粵語真人感自動讀題</strong>！現已開放 <strong>🏮 中文島</strong>、<strong>🔢 數學島</strong>、<strong>🎵 音樂島</strong> 共 360 題遊戲關卡！
         </div>
       </div>
 
@@ -200,13 +189,17 @@
   </div>
 
   <!-- ========================================================================
-       彈窗 2：入關前「冒險錦囊」（Guide Modal）
+       彈窗 2：入關前「玩法說明與冒險錦囊」（Guide Modal）
        ======================================================================== -->
   <div id="guide-modal" class="modal-overlay">
     <div class="modal-card guide-card">
       <div class="modal-top-bar">
-        <h2 id="guide-title">🏮 中文島・第 1 關｜冒險錦囊</h2>
+        <h2 id="guide-title">🏮 中文島・第 1 關</h2>
         <button class="close-x btn-jelly" onclick="closeModal('guide-modal')">✕</button>
+      </div>
+
+      <div id="guide-mode-banner" class="guide-mode-banner">
+        🚤 本關玩法：【極速航道衝刺】左右操控小船衝入正確答案水門！
       </div>
 
       <div class="owl-guide-box">
@@ -217,78 +210,118 @@
       <div class="guide-reward-strip">
         <div id="guide-stamp-emoji" class="guide-stamp-ico">🌸</div>
         <div>
-          <div class="guide-reward-label">通關建築升級 ＋ 紀念郵票（正確率達 70% 解鎖）</div>
-          <div id="guide-stamp-name" class="guide-stamp-title">【文字花仙郵票】</div>
+          <div class="guide-reward-label">通關戰利品（正確率達 70% 解鎖）</div>
+          <div id="guide-stamp-name" class="guide-stamp-title">【文字花仙郵票】＋ 金幣獎勵</div>
           <div id="guide-mode-desc" class="guide-mode-sub">快速挑戰模式：隨機抽取 10 題</div>
         </div>
       </div>
 
       <div class="modal-footer">
         <button class="btn-secondary btn-jelly" onclick="closeModal('guide-modal')">返回海圖</button>
-        <button id="btn-start-quiz" class="btn-primary btn-jelly">🚀 揚帆開始答題！</button>
+        <button id="btn-start-quiz" class="btn-primary btn-jelly">🚀 啟動遊戲引擎！</button>
       </div>
     </div>
   </div>
 
   <!-- ========================================================================
-       彈窗 3：互動闖關答題艙（Quiz Modal）
+       彈窗 3：沉浸式三玩法＋Boss戰互動遊戲艙（Game Arena Modal）
        ======================================================================== -->
-  <div id="quiz-modal" class="modal-overlay">
-    <div class="modal-card quiz-card">
-      <div class="quiz-top-bar">
-        <div id="quiz-header-title" class="quiz-title">🏮 中文島・第 1 關</div>
-        <div class="quiz-progress-wrap">
-          <div class="quiz-progress-track">
-            <div id="quiz-progress-fill" class="quiz-progress-fill"></div>
-          </div>
-          <span id="quiz-counter" class="quiz-counter">1 / 10</span>
+  <div id="game-arena-modal" class="modal-overlay">
+    <div class="modal-card arena-card">
+      <!-- 頂部戰鬥狀態列 -->
+      <div class="arena-top-bar">
+        <div class="arena-title-group">
+          <span id="arena-header-title" class="arena-title">🏮 中文島・第 1 關</span>
+          <span id="arena-mode-pill" class="arena-mode-pill">🚤 極速航道衝刺</span>
         </div>
-        <button id="btn-quit-quiz" class="close-x btn-jelly" title="離開關卡">✕</button>
-      </div>
-
-      <div class="question-box">
-        <div id="question-text" class="question-text">題目載入中...</div>
-      </div>
-
-      <div id="options-grid" class="options-grid"></div>
-
-      <div class="hint-station">
-        <div class="hint-bar">
-          <span>🦉 遇到困難嗎？可按順序打開三段提示：</span>
-          <button id="btn-next-hint" class="hint-btn btn-jelly">💡 查看提示 (0/3)</button>
+        <div class="arena-hud-right">
+          <span id="arena-shield-display" class="arena-stat-chip shield-chip" title="聖光護盾">🛡️ 3</span>
+          <span id="arena-combo-badge" class="arena-stat-chip combo-chip">🔥 0連擊</span>
+          <span id="arena-counter" class="arena-stat-chip count-chip">1/10</span>
+          <button id="btn-quit-quiz" class="close-x btn-jelly" title="離開關卡">✕</button>
         </div>
-        <div id="hint-steps" class="hint-steps"></div>
       </div>
+
+      <!-- 題目＋粵語朗讀列 -->
+      <div class="arena-question-bar">
+        <button id="btn-speak-question" class="speak-btn btn-jelly" title="用粵語再讀一次題目">
+          🔊 讀題
+        </button>
+        <div id="arena-question-text" class="arena-question-text">題目載入中...</div>
+      </div>
+
+      <!-- 60fps 動態遊戲主畫布（航道衝刺 / 水晶塔防 / 神獸進化 / Boss海戰） -->
+      <div class="arena-canvas-wrap">
+        <canvas id="game-canvas"></canvas>
+      </div>
+
+      <!-- 觸控操作選項卡（與畫布同步互動，支援點擊讀出選項） -->
+      <div id="arena-options-grid" class="arena-options-grid"></div>
+
+      <!-- 戰術技能與三段提示列 -->
+      <div class="arena-skill-bar">
+        <button id="btn-beast-skill" class="skill-btn beast-skill btn-jelly" title="使用守護神獸技能排除 1 個錯誤答案">
+          🐉 神獸排除 (1次)
+        </button>
+        <button id="btn-ultimate-skill" class="skill-btn ult-skill btn-jelly" disabled title="連續答對 3 題解鎖全屏必殺技">
+          ⚡ 必殺技 (0/3連擊)
+        </button>
+        <button id="btn-next-hint" class="skill-btn hint-skill btn-jelly">
+          💡 提示 (0/3)
+        </button>
+      </div>
+
+      <div id="hint-steps" class="hint-steps"></div>
 
       <div class="quiz-bottom-bar">
-        <div id="quiz-feedback" class="quiz-feedback"></div>
-        <button id="btn-next-question" class="btn-primary btn-jelly" style="display: none;">下一題 ➔</button>
+        <div id="arena-feedback" class="quiz-feedback"></div>
+        <button id="btn-next-question" class="btn-primary btn-jelly" style="display: none;">下一回合 ➔</button>
       </div>
     </div>
   </div>
 
   <!-- ========================================================================
-       彈窗 4：建築落成慶典與寶箱結算（Result Modal）
+       彈窗 4：戰鬥勝利與戰利品結算（Result Modal）
        ======================================================================== -->
   <div id="result-modal" class="modal-overlay">
     <div class="modal-card result-card">
-      <div id="result-emoji" class="result-big-emoji">🏰</div>
-      <h2 id="result-heading" class="result-heading">太厲害啦！小島建築升級落成！</h2>
+      <div id="result-emoji" class="result-big-emoji">🏆</div>
+      <h2 id="result-heading" class="result-heading">大獲全勝！小島王國成功升級！</h2>
       <p id="result-score-text" class="result-score">答對 10 / 10 題（正確率 100%）</p>
       <div id="result-reward-box" class="result-reward-box"></div>
       <div class="modal-footer center">
-        <button class="btn-primary btn-jelly" onclick="closeModal('result-modal')">返航查看新建築 ⛵</button>
+        <button class="btn-primary btn-jelly" onclick="closeModal('result-modal')">返航查看成果 ⛵</button>
       </div>
     </div>
   </div>
 
   <!-- ========================================================================
-       彈窗 5：紀念郵票冊與探險裝備櫃（Collection Modal）
+       彈窗 5：角色與戰船升級工坊（Upgrade Workshop Modal）
+       ======================================================================== -->
+  <div id="upgrade-modal" class="modal-overlay">
+    <div class="modal-card upgrade-card">
+      <div class="modal-top-bar">
+        <h2>⚔️ 探險戰船與角色升級工坊</h2>
+        <button class="close-x btn-jelly" onclick="closeModal('upgrade-modal')">✕</button>
+      </div>
+      <div class="upgrade-balance-bar">
+        <span>使用答題賺取的冒險金幣升級裝備，讓闖關更輕鬆！</span>
+        <strong class="coin-tag">🪙 目前金幣：<span id="upgrade-coin-balance">0</span></strong>
+      </div>
+      <div id="upgrade-grid" class="upgrade-grid"></div>
+      <div class="modal-footer center">
+        <button class="btn-primary btn-jelly" onclick="closeModal('upgrade-modal')">完成升級</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       彈窗 6：守護神獸館與寶物郵票冊（Collection Modal）
        ======================================================================== -->
   <div id="collection-modal" class="modal-overlay">
     <div class="modal-card collection-card">
       <div class="modal-top-bar">
-        <h2 id="collection-title">📮 島嶼紀念郵票收集冊</h2>
+        <h2 id="collection-title">🐉 守護神獸夥伴館</h2>
         <button class="close-x btn-jelly" onclick="closeModal('collection-modal')">✕</button>
       </div>
       <p id="collection-desc" class="modal-sub"></p>
@@ -299,13 +332,13 @@
     </div>
   </div>
 
-  <!-- 題庫與核心引擎腳本（對應倉庫現有檔案名稱） -->
-  <script src="data/config.js?v=6"></script>
-  <script src="data/q_chi.js?v=6"></script>
-  <script src="data/q_math.js?v=6"></script>
-  <script src="data/q_mus.js?v=6"></script>
-  <script src="js/audio.js?v=6"></script>
-  <script src="js/scene3d.js?v=6"></script>
-  <script src="js/app.js?v=6"></script>
+  <!-- 題庫與核心引擎腳本（沿用倉庫現有檔案路徑） -->
+  <script src="data/config.js?v=7"></script>
+  <script src="data/q_chi.js?v=7"></script>
+  <script src="data/q_math.js?v=7"></script>
+  <script src="data/q_mus.js?v=7"></script>
+  <script src="js/audio.js?v=7"></script>
+  <script src="js/scene3d.js?v=7"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 </html>
