@@ -1,5 +1,5 @@
 /* ============================================================================
-   js/scene.js — Three.js 3D 跳格群島、立體角色建模與互動特效引擎
+   js/scene.js — Three.js 3D 跳格群島、立體角色建模與手機自適應鏡頭引擎
    ============================================================================ */
 window.Scene3D = (function () {
   let scene, camera, renderer;
@@ -33,17 +33,19 @@ window.Scene3D = (function () {
     onOpenChest: null
   };
 
-  /* --------------------------------------------------------------------------
-     初始化 3D 場景
-     -------------------------------------------------------------------------- */
+  function getDefaultCamDistance(width) {
+    return width < 650 ? 27.5 : 21.5;
+  }
+
   function init(canvasId, containerId, labelsContainerId, userCallbacks) {
     callbacks = { ...callbacks, ...userCallbacks };
     const canvas = document.getElementById(canvasId);
     const container = document.getElementById(containerId);
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x081426, 0.019);
+    scene.fog = new THREE.FogExp2(0x081426, 0.017);
 
+    cameraDistance = getDefaultCamDistance(container.clientWidth);
     camera = new THREE.PerspectiveCamera(
       42,
       container.clientWidth / container.clientHeight,
@@ -56,7 +58,6 @@ window.Scene3D = (function () {
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
-    // 光照系統
     const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.15);
     scene.add(hemiLight);
 
@@ -87,9 +88,6 @@ window.Scene3D = (function () {
     animate();
   }
 
-  /* --------------------------------------------------------------------------
-     動態起伏海洋與航線光環
-     -------------------------------------------------------------------------- */
   function buildDynamicOcean() {
     oceanGeo = new THREE.PlaneGeometry(110, 110, 34, 34);
     const posAttr = oceanGeo.attributes.position;
@@ -108,7 +106,6 @@ window.Scene3D = (function () {
     sea.rotation.x = -Math.PI / 2;
     scene.add(sea);
 
-    // 海面航道刻度光圈
     [4.4, 8.6, 12.8].forEach((radius, idx) => {
       const ringGeo = new THREE.RingGeometry(radius, radius + 0.06, 72);
       const ringMat = new THREE.MeshBasicMaterial({
@@ -124,13 +121,9 @@ window.Scene3D = (function () {
     });
   }
 
-  /* --------------------------------------------------------------------------
-     中央寶島燈塔 ＋ 3D 貓頭鷹博士
-     -------------------------------------------------------------------------- */
   function buildCentralLighthouse() {
     const group = new THREE.Group();
 
-    // 礁石底座
     const rock = new THREE.Mesh(
       new THREE.CylinderGeometry(1.9, 2.5, 0.75, 8),
       new THREE.MeshStandardMaterial({ color: 0x334155, flatShading: true })
@@ -138,7 +131,6 @@ window.Scene3D = (function () {
     rock.position.y = 0.35;
     group.add(rock);
 
-    // 燈塔白身與紅條紋
     const tower = new THREE.Mesh(
       new THREE.CylinderGeometry(0.6, 0.98, 3.1, 10),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, flatShading: true })
@@ -153,7 +145,6 @@ window.Scene3D = (function () {
     stripe.position.y = 2.25;
     group.add(stripe);
 
-    // 觀景台欄杆
     const deck = new THREE.Mesh(
       new THREE.CylinderGeometry(0.95, 0.95, 0.16, 12),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, flatShading: true })
@@ -161,7 +152,6 @@ window.Scene3D = (function () {
     deck.position.y = 3.75;
     group.add(deck);
 
-    // 發光燈室
     const lantern = new THREE.Mesh(
       new THREE.CylinderGeometry(0.52, 0.52, 0.75, 10),
       new THREE.MeshBasicMaterial({ color: 0xfef08a })
@@ -169,7 +159,6 @@ window.Scene3D = (function () {
     lantern.position.y = 4.2;
     group.add(lantern);
 
-    // 旋轉光束錐體
     const beamGeo = new THREE.ConeGeometry(1.6, 7.5, 16, 1, true);
     beamGeo.translate(0, -3.75, 0);
     beamGeo.rotateX(Math.PI / 2);
@@ -184,7 +173,6 @@ window.Scene3D = (function () {
     lighthouseBeam.position.y = 4.2;
     group.add(lighthouseBeam);
 
-    // 燈塔尖頂
     const roof = new THREE.Mesh(
       new THREE.ConeGeometry(0.8, 0.85, 10),
       new THREE.MeshStandardMaterial({ color: 0xdc2626, flatShading: true })
@@ -192,7 +180,7 @@ window.Scene3D = (function () {
     roof.position.y = 4.95;
     group.add(roof);
 
-    // 3D 貓頭鷹博士（駐守在燈塔平台前方）
+    // 3D 貓頭鷹博士
     const owl = new THREE.Group();
     owl.position.set(0, 3.85, 0.72);
     owl.scale.setScalar(0.55);
@@ -221,7 +209,6 @@ window.Scene3D = (function () {
     );
     lighthouseOwlHead.add(headMesh);
 
-    // 大眼睛
     [-0.18, 0.18].forEach(ex => {
       const eyeWhite = new THREE.Mesh(
         new THREE.SphereGeometry(0.15, 8, 8),
@@ -238,7 +225,6 @@ window.Scene3D = (function () {
       lighthouseOwlHead.add(pupil);
     });
 
-    // 博士學士帽
     const capBoard = new THREE.Mesh(
       new THREE.BoxGeometry(0.75, 0.08, 0.75),
       new THREE.MeshStandardMaterial({ color: 0x1e293b })
@@ -253,16 +239,12 @@ window.Scene3D = (function () {
     scene.add(group);
   }
 
-  /* --------------------------------------------------------------------------
-     建立六大科目島嶼與專屬 3D 地標建築
-     -------------------------------------------------------------------------- */
   function buildAllIslands() {
     const configs = window.ISLANDS_CONFIG || [];
     configs.forEach(isl => {
       const group = new THREE.Group();
       group.position.set(isl.pos.x, 0, isl.pos.z);
 
-      // 沙灘底座
       const sand = new THREE.Mesh(
         new THREE.CylinderGeometry(2.6, 3.05, 0.48, 8),
         new THREE.MeshStandardMaterial({ color: 0xfde68a, flatShading: true })
@@ -272,7 +254,6 @@ window.Scene3D = (function () {
       group.add(sand);
       interactiveTargets.push(sand);
 
-      // 草地層
       const grass = new THREE.Mesh(
         new THREE.CylinderGeometry(2.15, 2.4, 0.46, 8),
         new THREE.MeshStandardMaterial({
@@ -285,7 +266,6 @@ window.Scene3D = (function () {
       group.add(grass);
       interactiveTargets.push(grass);
 
-      // 專屬科目 3D 地標
       const landmark = buildIslandLandmark(isl.id, isl.color);
       landmark.position.set(0, 0.85, -0.45);
       landmark.traverse(child => {
@@ -296,7 +276,6 @@ window.Scene3D = (function () {
       });
       group.add(landmark);
 
-      // 四個闖關圓台節點
       const offsets = [
         { x: -1.22, z: 0.95 },
         { x: -0.42, z: 1.42 },
@@ -330,7 +309,6 @@ window.Scene3D = (function () {
     const trimMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, flatShading: true });
 
     if (id === 'chi') {
-      // 中式飛簷涼亭
       [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].forEach(([px, pz]) => {
         const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.1, 6), mainMat);
         pillar.position.set(px, 0.55, pz);
@@ -346,7 +324,6 @@ window.Scene3D = (function () {
       roof2.rotation.y = Math.PI / 4;
       g.add(roof2);
     } else if (id === 'math') {
-      // 幾何階梯金字塔 ＋ 懸浮八面體水晶
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 1.4), mainMat);
       base.position.y = 0.22;
       g.add(base);
@@ -363,7 +340,6 @@ window.Scene3D = (function () {
       crystal.name = 'floatingCrystal';
       g.add(crystal);
     } else if (id === 'eng') {
-      // 英式鐘樓
       const tower = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.6, 0.95), mainMat);
       tower.position.y = 0.8;
       g.add(tower);
@@ -378,7 +354,6 @@ window.Scene3D = (function () {
       spire.rotation.y = Math.PI / 4;
       g.add(spire);
     } else if (id === 'hum') {
-      // 溫馨尖頂小屋
       const house = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.95, 1.05), trimMat);
       house.position.y = 0.48;
       g.add(house);
@@ -392,7 +367,6 @@ window.Scene3D = (function () {
       chimney.position.set(0.35, 1.45, -0.15);
       g.add(chimney);
     } else if (id === 'sci') {
-      // 天文觀星台
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.9, 12), trimMat);
       base.position.y = 0.45;
       g.add(base);
@@ -409,7 +383,6 @@ window.Scene3D = (function () {
       scope.rotation.x = Math.PI / 4;
       g.add(scope);
     } else {
-      // 音樂島豎琴與音符舞台
       const stage = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.25, 12), trimMat);
       stage.position.y = 0.12;
       g.add(stage);
@@ -432,13 +405,9 @@ window.Scene3D = (function () {
     return g;
   }
 
-  /* --------------------------------------------------------------------------
-     探險帆船 ＋ 3D 立體 Q 版角色（取代純 Emoji）
-     -------------------------------------------------------------------------- */
   function buildExplorerBoat() {
     boatGroup = new THREE.Group();
 
-    // 船身木甲板
     const hull = new THREE.Mesh(
       new THREE.BoxGeometry(0.95, 0.36, 1.65),
       new THREE.MeshStandardMaterial({ color: 0xb45309, flatShading: true })
@@ -446,7 +415,6 @@ window.Scene3D = (function () {
     hull.position.y = 0.18;
     boatGroup.add(hull);
 
-    // 船頭尖角
     const bow = new THREE.Mesh(
       new THREE.ConeGeometry(0.67, 0.75, 4),
       new THREE.MeshStandardMaterial({ color: 0xd97706, flatShading: true })
@@ -456,7 +424,6 @@ window.Scene3D = (function () {
     bow.position.set(0, 0.2, 1.15);
     boatGroup.add(bow);
 
-    // 船邊護欄與救生圈
     const lifebuoy = new THREE.Mesh(
       new THREE.TorusGeometry(0.2, 0.06, 8, 14),
       new THREE.MeshStandardMaterial({ color: 0xef4444 })
@@ -465,7 +432,6 @@ window.Scene3D = (function () {
     lifebuoy.position.set(0.5, 0.25, 0);
     boatGroup.add(lifebuoy);
 
-    // 船尾桅杆與風帆
     const mast = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.05, 1.45, 6),
       new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
@@ -480,7 +446,6 @@ window.Scene3D = (function () {
     sail.position.set(0, 1.05, -0.35);
     boatGroup.add(sail);
 
-    // 船尾水波環
     wakeRing = new THREE.Mesh(
       new THREE.RingGeometry(0.55, 0.75, 20),
       new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
@@ -489,7 +454,6 @@ window.Scene3D = (function () {
     wakeRing.position.set(0, 0.06, -0.85);
     boatGroup.add(wakeRing);
 
-    // 立體探險隊員容器（站在船頭甲板上）
     characterGroup = new THREE.Group();
     characterGroup.position.set(0, 0.36, 0.32);
     boatGroup.add(characterGroup);
@@ -508,20 +472,13 @@ window.Scene3D = (function () {
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xfed7aa, flatShading: true });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
 
-    const outfitColors = {
-      captain: 0x1d4ed8,
-      mage: 0x7c3aed,
-      pilot: 0x0284c7
-    };
-    const bodyColor = outfitColors[role] || 0x1d4ed8;
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, flatShading: true });
+    const outfitColors = { captain: 0x1d4ed8, mage: 0x7c3aed, pilot: 0x0284c7 };
+    const bodyMat = new THREE.MeshStandardMaterial({ color: outfitColors[role] || 0x1d4ed8, flatShading: true });
 
-    // 身體軀幹
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.46, 10), bodyMat);
     torso.position.y = 0.25;
     characterGroup.add(torso);
 
-    // 左右小手臂
     [-0.27, 0.27].forEach(ax => {
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.32, 6), bodyMat);
       arm.position.set(ax, 0.28, 0.05);
@@ -529,119 +486,74 @@ window.Scene3D = (function () {
       characterGroup.add(arm);
     });
 
-    // Q 版大頭
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), skinMat);
     head.position.y = 0.68;
     characterGroup.add(head);
 
-    // 雙眼
     [-0.1, 0.1].forEach(ex => {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 6, 6), eyeMat);
       eye.position.set(ex, 0.7, 0.25);
       characterGroup.add(eye);
     });
 
-    // 職業專屬 3D 頭飾與手持道具
     if (role === 'captain') {
-      // 海島小船長：雙角船長帽 ＋ 紅披風 ＋ 黃金望遠鏡
-      const hatBrim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.38, 0.06, 12),
-        new THREE.MeshStandardMaterial({ color: 0x0f172a })
-      );
+      const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 12), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
       hatBrim.position.y = 0.92;
       characterGroup.add(hatBrim);
 
-      const hatCrown = new THREE.Mesh(
-        new THREE.BoxGeometry(0.56, 0.22, 0.3),
-        new THREE.MeshStandardMaterial({ color: 0x1e3a8a, flatShading: true })
-      );
+      const hatCrown = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e3a8a, flatShading: true }));
       hatCrown.position.y = 1.03;
       characterGroup.add(hatCrown);
 
-      const badge = new THREE.Mesh(
-        new THREE.SphereGeometry(0.06, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
-      );
+      const badge = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
       badge.position.set(0, 1.03, 0.16);
       characterGroup.add(badge);
 
-      const cape = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.45, 0.06),
-        new THREE.MeshStandardMaterial({ color: 0xef4444 })
-      );
+      const cape = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.45, 0.06), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
       cape.position.set(0, 0.26, -0.22);
       cape.rotation.x = 0.22;
       characterGroup.add(cape);
 
-      const spyglass = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.04, 0.06, 0.36, 8),
-        new THREE.MeshStandardMaterial({ color: 0xfbbf24 })
-      );
+      const spyglass = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.36, 8), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
       spyglass.rotation.x = Math.PI / 2.4;
       spyglass.position.set(0.3, 0.42, 0.22);
       characterGroup.add(spyglass);
     } else if (role === 'mage') {
-      // 森林小法師：尖頂巫師帽 ＋ 發光水晶法杖
-      const hatCone = new THREE.Mesh(
-        new THREE.ConeGeometry(0.36, 0.62, 10),
-        new THREE.MeshStandardMaterial({ color: 0x6d28d9, flatShading: true })
-      );
+      const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.62, 10), new THREE.MeshStandardMaterial({ color: 0x6d28d9, flatShading: true }));
       hatCone.position.y = 1.18;
       hatCone.rotation.z = -0.12;
       characterGroup.add(hatCone);
 
-      const hatRim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.44, 0.44, 0.05, 12),
-        new THREE.MeshStandardMaterial({ color: 0xfbbf24 })
-      );
+      const hatRim = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.05, 12), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
       hatRim.position.y = 0.91;
       characterGroup.add(hatRim);
 
-      const staff = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.03, 0.03, 0.85, 6),
-        new THREE.MeshStandardMaterial({ color: 0x92400e })
-      );
+      const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.85, 6), new THREE.MeshStandardMaterial({ color: 0x92400e }));
       staff.position.set(0.34, 0.42, 0.12);
       characterGroup.add(staff);
 
-      const orb = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.11, 0),
-        new THREE.MeshBasicMaterial({ color: 0x34d399 })
-      );
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
       orb.position.set(0.34, 0.88, 0.12);
       characterGroup.add(orb);
     } else {
-      // 天空飛行員：皮革飛行帽 ＋ 護目鏡 ＋ 白色飛行圍巾
-      const helmet = new THREE.Mesh(
-        new THREE.SphereGeometry(0.305, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65),
-        new THREE.MeshStandardMaterial({ color: 0x78350f, flatShading: true })
-      );
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.305, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65), new THREE.MeshStandardMaterial({ color: 0x78350f, flatShading: true }));
       helmet.position.y = 0.7;
       characterGroup.add(helmet);
 
       [-0.1, 0.1].forEach(gx => {
-        const goggle = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.08, 0.08, 10),
-          new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5 })
-        );
+        const goggle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 10), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5 }));
         goggle.rotation.x = Math.PI / 2;
         goggle.position.set(gx, 0.86, 0.25);
         characterGroup.add(goggle);
       });
 
-      const scarf = new THREE.Mesh(
-        new THREE.TorusGeometry(0.21, 0.055, 6, 12),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc })
-      );
+      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.055, 6, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
       scarf.rotation.x = Math.PI / 2;
       scarf.position.y = 0.47;
       characterGroup.add(scarf);
     }
   }
 
-  /* --------------------------------------------------------------------------
-     海上神秘寶箱與盤旋海鷗
-     -------------------------------------------------------------------------- */
   function buildMysteryChest() {
     chestGroup = new THREE.Group();
     const box = new THREE.Mesh(
@@ -688,9 +600,6 @@ window.Scene3D = (function () {
     }
   }
 
-  /* --------------------------------------------------------------------------
-     過關 3D 煙花粒子爆發
-     -------------------------------------------------------------------------- */
   function triggerCelebration(islandId) {
     const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
     const origin = isl
@@ -718,9 +627,6 @@ window.Scene3D = (function () {
     }
   }
 
-  /* --------------------------------------------------------------------------
-     狀態同步（自動點亮已擴充題庫的島嶼與已通關節點）
-     -------------------------------------------------------------------------- */
   function syncState(state, islandsConfig, questionBanks) {
     islandsConfig.forEach(isl => {
       const hasBank = isl.levels.some(
@@ -758,19 +664,16 @@ window.Scene3D = (function () {
     const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
     if (!isl) return;
     boatTargetPos.set(isl.pos.x, 0.28, isl.pos.z + 2.75);
-    cameraTargetLook.set(isl.pos.x * 0.25, 0.6, isl.pos.z * 0.25 + 0.8);
+    cameraTargetLook.set(isl.pos.x * 0.22, 0.6, isl.pos.z * 0.22 + 0.6);
   }
 
   function resetCamera() {
     cameraAngle = 0;
-    cameraDistance = 21.5;
+    cameraDistance = getDefaultCamDistance(renderer.domElement.clientWidth);
     cameraHeight = 14.2;
     cameraTargetLook.set(0, 0.6, 1.0);
   }
 
-  /* --------------------------------------------------------------------------
-     島嶼浮動標籤與鏡頭控制
-     -------------------------------------------------------------------------- */
   function createIslandLabels(labelsContainerId) {
     const wrap = document.getElementById(labelsContainerId);
     if (!wrap) return;
@@ -780,8 +683,9 @@ window.Scene3D = (function () {
       tag.className = 'island-tag';
       tag.id = 'tag-' + isl.id;
       tag.innerHTML = `<span class="tag-icon">${isl.icon}</span><span>${isl.name}</span>`;
-      tag.onclick = () => {
-        if (callbacks.onSelectIsland) callbacks.onSelectIsland(isl.id);
+      tag.onclick = e => {
+        e.stopPropagation();
+        if (callbacks.onSelectIsland) callbacks.onSelectIsland(isl.id, true);
       };
       wrap.appendChild(tag);
     });
@@ -794,10 +698,17 @@ window.Scene3D = (function () {
     (window.ISLANDS_CONFIG || []).forEach(isl => {
       const el = document.getElementById('tag-' + isl.id);
       if (!el) return;
-      const vec = new THREE.Vector3(isl.pos.x, 3.25, isl.pos.z);
+      const vec = new THREE.Vector3(isl.pos.x, 3.05, isl.pos.z);
       vec.project(camera);
-      const x = (vec.x * 0.5 + 0.5) * w;
-      const y = (-(vec.y * 0.5) + 0.5) * h;
+
+      // 若小島在鏡頭後方則隱藏標籤
+      if (vec.z > 1) {
+        el.style.display = 'none';
+        return;
+      }
+      el.style.display = 'inline-flex';
+      const x = Math.max(42, Math.min(w - 42, (vec.x * 0.5 + 0.5) * w));
+      const y = Math.max(34, Math.min(h - 44, (-(vec.y * 0.5) + 0.5) * h));
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
       el.classList.toggle('active', isl.id === currentIslandId);
@@ -833,7 +744,6 @@ window.Scene3D = (function () {
         cameraHeight = Math.max(8.5, Math.min(22, cameraHeight + dy * 0.08));
         prevPointer = { x: e.clientX, y: e.clientY };
       } else {
-        // 滑鼠懸停手勢回饋
         const rect = canvas.getBoundingClientRect();
         if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
           pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -849,7 +759,7 @@ window.Scene3D = (function () {
       if (!isDragging) return;
       isDragging = false;
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (dist < 6) {
+      if (dist < 8) {
         const rect = canvas.getBoundingClientRect();
         pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -862,7 +772,7 @@ window.Scene3D = (function () {
           } else if (data.levelId && callbacks.onSelectLevel) {
             callbacks.onSelectLevel(data.islandId, data.levelId);
           } else if (data.islandId && callbacks.onSelectIsland) {
-            callbacks.onSelectIsland(data.islandId);
+            callbacks.onSelectIsland(data.islandId, true);
           }
         }
       }
@@ -870,19 +780,15 @@ window.Scene3D = (function () {
 
     canvas.addEventListener('wheel', e => {
       e.preventDefault();
-      cameraDistance = Math.max(13, Math.min(28, cameraDistance + e.deltaY * 0.01));
+      cameraDistance = Math.max(13, Math.min(32, cameraDistance + e.deltaY * 0.01));
     }, { passive: false });
   }
 
-  /* --------------------------------------------------------------------------
-     主動畫循環
-     -------------------------------------------------------------------------- */
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.getElapsedTime();
 
-    // 1. 海浪頂點動態波浪
     if (oceanGeo) {
       const posAttr = oceanGeo.attributes.position;
       for (let i = 0; i < posAttr.count; i++) {
@@ -894,11 +800,9 @@ window.Scene3D = (function () {
       posAttr.needsUpdate = true;
     }
 
-    // 2. 燈塔光束與貓頭鷹轉頭
     if (lighthouseBeam) lighthouseBeam.rotation.y = t * 0.7;
     if (lighthouseOwlHead) lighthouseOwlHead.rotation.y = Math.sin(t * 0.9) * 0.45;
 
-    // 3. 探險小船航行與朝向插值
     if (boatGroup) {
       const moveVec = new THREE.Vector3().subVectors(boatTargetPos, boatGroup.position);
       const dist = Math.hypot(moveVec.x, moveVec.z);
@@ -923,13 +827,11 @@ window.Scene3D = (function () {
       }
     }
 
-    // 4. 神秘寶箱漂浮旋轉
     if (chestGroup && chestGroup.visible) {
       chestGroup.position.y = 0.14 + Math.sin(t * 2.5) * 0.1;
       chestGroup.rotation.y = t * 0.85;
     }
 
-    // 5. 島嶼微幅浮動與數學島水晶自轉
     Object.keys(islandMeshes).forEach((id, idx) => {
       const grp = islandMeshes[id];
       grp.position.y = Math.sin(t * 1.4 + idx) * 0.05;
@@ -940,7 +842,6 @@ window.Scene3D = (function () {
       }
     });
 
-    // 6. 海鷗盤旋與拍翼
     seagulls.forEach(bird => {
       const d = bird.userData;
       const angle = t * d.speed + d.phase;
@@ -955,7 +856,6 @@ window.Scene3D = (function () {
       d.rightWing.rotation.z = -flap;
     });
 
-    // 7. 煙花粒子物理更新
     for (let i = fireworks.length - 1; i >= 0; i--) {
       const p = fireworks[i];
       p.userData.life -= dt;
