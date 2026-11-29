@@ -4,8 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>小一島嶼探險隊｜3D 互動學習群島（中文・數學・音樂 360題）</title>
-  <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <link rel="stylesheet" href="style.css?v=3" />
+  <!-- 主備雙 CDN 載入 Three.js，防止單一 CDN 超時導致畫面空白 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
+          onerror="this.onerror=null;this.src='https://unpkg.com/three@0.128.0/build/three.min.js';"></script>
 </head>
 <body>
   <div id="app-shell">
@@ -54,19 +56,22 @@
       <div class="hud-actions">
         <button id="btn-bgm" class="ctrl-btn btn-3d">🎶 音樂開</button>
         <button id="btn-sfx" class="ctrl-btn btn-3d">🔊 音效開</button>
-        <button id="btn-reset-cam" class="ctrl-btn btn-3d" title="重設 3D 海域鏡頭">🧭 置中</button>
+        <button id="btn-toggle-view" class="ctrl-btn btn-3d" title="切換 3D 立體海域 / 2D 平面海圖">🌐 2D海圖</button>
+        <button id="btn-reset-cam" class="ctrl-btn btn-3d" title="重設海域鏡頭">🧭 置中</button>
       </div>
     </header>
 
     <!-- ======================================================================
-         主舞台：3D 海域地圖 ＋ 科目關卡控制艙
+         主舞台：海域地圖（支援 3D WebGL ＋ 自動 2D 備援海圖）＋ 科目關卡艙
          ====================================================================== -->
     <main id="main-stage">
       <section id="map-section">
         <canvas id="three-canvas"></canvas>
+        <!-- 2D 備援動態海圖層（當 WebGL 不可用或手動切換時自動顯示） -->
+        <div id="fallback-2d-layer" class="fallback-2d-layer" style="display: none;"></div>
         <div id="island-labels"></div>
-        <div class="map-tip-badge">
-          👆 點擊任何 3D 小島或標籤，立即開啟該島 4 關挑戰！
+        <div id="map-tip-text" class="map-tip-badge">
+          👆 點擊任何小島或標籤，立即開啟該島 4 關挑戰！
         </div>
       </section>
 
@@ -103,7 +108,7 @@
   </div>
 
   <!-- ========================================================================
-       彈窗 0：點擊 3D 小島時即時彈出的「島嶼關卡選單」（手機觸控最順手）
+       彈窗 0：點擊小島時即時彈出的「島嶼關卡選單」
        ======================================================================== -->
   <div id="island-levels-modal" class="modal-overlay">
     <div class="modal-card">
@@ -130,7 +135,7 @@
       </div>
 
       <div id="setup-step-1" class="setup-body">
-        <p class="modal-sub">選擇你的專屬 3D 探險隊員造型，小船甲板上的立體公仔會即時換裝喔！</p>
+        <p class="modal-sub">選擇你的專屬探險隊員造型，小船上的探險員會即時換裝喔！</p>
         <div class="role-grid">
           <div class="role-card selected" data-role="captain">
             <div class="role-svg-box"></div>
@@ -272,13 +277,13 @@
     </div>
   </div>
 
-  <!-- 獨立資料與引擎腳本 -->
-  <script src="data/config.js"></script>
-  <script src="data/q_chi.js"></script>
-  <script src="data/q_math.js"></script>
-  <script src="data/q_mus.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/scene.js"></script>
-  <script src="js/app.js"></script>
+  <!-- 獨立資料與引擎腳本（帶 ?v=3 版本參數強制清除快取） -->
+  <script src="data/config.js?v=3"></script>
+  <script src="data/q_chi.js?v=3"></script>
+  <script src="data/q_math.js?v=3"></script>
+  <script src="data/q_mus.js?v=3"></script>
+  <script src="js/audio.js?v=3"></script>
+  <script src="js/scene.js?v=3"></script>
+  <script src="js/app.js?v=3"></script>
 </body>
 </html>
