@@ -1,989 +1,105 @@
 /* ============================================================================
-   js/scene3d.js — 陽光卡通渲染 3D 礁湖群島 ＋ 4階段動態興建建築 ＋ 2.5D 繪本雙引擎
+   js/scene3d.js — 商業繪本 2.5D 動態群島海圖 ＋ 4大動作／策略遊戲畫布引擎
    ============================================================================ */
 window.Scene3D = (function () {
-  let use3D = false;
-  let webglAvailable = false;
-
-  let scene, camera, renderer;
-  let oceanUniforms = null;
-  let lighthouseBeam, lighthouseOwlHead;
-  let boatGroup, characterGroup, wakeRing;
-  let chestGroup;
-  let seagulls = [];
-  let clouds3D = [];
-  let fireworks = [];
-  let foamRings = [];
-
-  const islandMeshes = {};
-  const islandArchitectureGroups = {};
-  const islandBuildStageCache = {};
-  const nodeMeshes = {};
-  const interactiveTargets = [];
-
-  let boatTargetPos = null;
-  let cameraTargetLook = null;
-  let cameraAngle = 0;
-  let cameraDistance = 21.5;
-  let cameraHeight = 14.5;
-
-  let isDragging = false;
-  let prevPointer = { x: 0, y: 0 };
-  let pointerDownPos = { x: 0, y: 0 };
-  let raycaster = null;
-  let pointerNDC = null;
-  let clock = null;
+  /* --------------------------------------------------------------------------
+     第一部分：2.5D 商業繪本群島地圖引擎（自然礁湖漸層、S型海浪、4階建築）
+     -------------------------------------------------------------------------- */
+  let mapCanvas = null;
+  let mapCtx = null;
+  let mapW = 0;
+  let mapH = 0;
 
   let cachedState = null;
   let cachedIslands = [];
   let cachedBanks = {};
 
+  let boatPos = { x: 0.24, y: 0.34 };
+  let boatTarget = { x: 0.24, y: 0.34 };
+  let boatAngle = 0;
+  let wakeTrail = [];
+  let celebrationParticles = [];
+
   let callbacks = {
     onSelectIsland: null,
-    onSelectLevel: null,
     onOpenChest: null
   };
 
-  /* 3D 與 2.5D 座標表（自動兼容不同版本 config.js） */
-  const FALLBACK_POS_3D = {
-    chi:  { x: -6.5, z: -1.6 },
-    math: { x: 0,    z: -6.8 },
-    eng:  { x: 6.5,  z: -1.6 },
-    hum:  { x: -6.5, z: 4.8 },
-    sci:  { x: 6.5,  z: 4.8 },
-    mus:  { x: 0,    z: 7.4 }
+  const ISLAND_LAYOUT = {
+    chi:  { rx: 0.23, ry: 0.32, sand: '#fde047', grass: '#22c55e', cliff: '#15803d', roof: '#ef4444' },
+    math: { rx: 0.50, ry: 0.20, sand: '#fef08a', grass: '#10b981', cliff: '#047857', roof: '#3b82f6' },
+    eng:  { rx: 0.77, ry: 0.32, sand: '#fde047', grass: '#34d399', cliff: '#059669', roof: '#f43f5e' },
+    hum:  { rx: 0.23, ry: 0.65, sand: '#fef08a', grass: '#4ade80', cliff: '#16a34a', roof: '#f97316' },
+    sci:  { rx: 0.77, ry: 0.65, sand: '#fde047', grass: '#2dd4bf', cliff: '#0f766e', roof: '#8b5cf6' },
+    mus:  { rx: 0.50, ry: 0.79, sand: '#fef08a', grass: '#38bdf8', cliff: '#0369a1', roof: '#ec4899' }
   };
 
-  const POS_2D = {
-    chi:  { left: '22%', top: '34%' },
-    math: { left: '50%', top: '20%' },
-    eng:  { left: '78%', top: '34%' },
-    hum:  { left: '22%', top: '65%' },
-    sci:  { left: '78%', top: '65%' },
-    mus:  { left: '50%', top: '81%' }
-  };
+  const CLOUDS = [
+    { x: 0.12, y: 0.11, s: 1.0, spd: 0.008 },
+    { x: 0.68, y: 0.09, s: 0.85, spd: 0.006 },
+    { x: 0.85, y: 0.48, s: 0.9, spd: 0.007 },
+    { x: 0.15, y: 0.86, s: 0.8, spd: 0.005 }
+  ];
 
-  /* 各島 4 階段興建專屬地標圖示（供 2.5D 繪本海圖與建築卡片使用） */
-  const STAGE_EMOJIS = {
-    chi:  ['🏕️', '⛵', '🏯', '📚', '👑'],
-    math: ['🏕️', '🌉', '🔮', '🔭', '🏰'],
-    mus:  ['🐚', '🎹', '🎶', '🎻', '🎡'],
-    eng:  ['🪧', '🚌', '☎️', '🕰️', '👑'],
-    hum:  ['🌱', '🌻', '🏡', '🌬️', '☀️'],
-    sci:  ['🔍', '⛺', '🌿', '🚀', '🛸']
-  };
-
-  function getIslandPos(isl) {
-    if (isl && isl.pos && typeof isl.pos.x === 'number' && typeof isl.pos.z === 'number') return isl.pos;
-    if (isl && isl.position && typeof isl.position.x === 'number' && typeof isl.position.z === 'number') return isl.position;
-    if (isl && typeof isl.x === 'number' && typeof isl.z === 'number') return { x: isl.x, z: isl.z };
-    return FALLBACK_POS_3D[isl && isl.id] || { x: 0, z: 0 };
-  }
-
-  function getIslandBuildStage(isl, state) {
+  function getBuildStage(isl, state) {
     if (!isl || !state || !state.clearedLevels) return 0;
     return (isl.levels || []).filter(l => !!state.clearedLevels[l.id]).length;
-  }
-
-  function getDefaultCamDistance(width) {
-    return width < 650 ? 27.5 : 21.5;
   }
 
   function init(canvasId, containerId, labelsContainerId, userCallbacks) {
     callbacks = { ...callbacks, ...userCallbacks };
     cachedIslands = window.ISLANDS_CONFIG || [];
+    mapCanvas = document.getElementById('archipelago-canvas');
+    if (!mapCanvas) return;
+    mapCtx = mapCanvas.getContext('2d');
 
-    const canvas = document.getElementById(canvasId);
-    const container = document.getElementById(containerId);
+    resizeMapCanvas();
+    window.addEventListener('resize', resizeMapCanvas);
+    createIslandTags(labelsContainerId);
 
-    if (typeof window.THREE !== 'undefined' && canvas && container) {
-      try {
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-        canvas.addEventListener('webglcontextlost', e => {
-          e.preventDefault();
-          webglAvailable = false;
-          activate2DMode();
-        }, false);
+    mapCanvas.addEventListener('pointerdown', e => {
+      const rect = mapCanvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
 
-        webglAvailable = true;
-        use3D = true;
-        init3DEngine(canvas, container, labelsContainerId);
-      } catch (err) {
-        console.warn('3D 引擎已自動切換至 2.5D 繪本海圖模式：', err);
-        webglAvailable = false;
-        use3D = false;
-        activate2DMode();
-      }
-    } else {
-      activate2DMode();
-    }
-  }
-
-  /* ==========================================================================
-     2.5D 繪本動態群島海圖引擎
-     ========================================================================== */
-  function activate2DMode() {
-    use3D = false;
-    const canvas = document.getElementById('three-canvas');
-    const labels = document.getElementById('island-labels');
-    const fbLayer = document.getElementById('fallback-2d-layer');
-    const tipEl = document.getElementById('map-tip-text');
-    const toggleBtn = document.getElementById('btn-toggle-view');
-
-    if (canvas) canvas.style.display = 'none';
-    if (labels) labels.style.display = 'none';
-    if (fbLayer) fbLayer.style.display = 'block';
-    if (tipEl) tipEl.textContent = '⛵ 繪本海圖模式：點擊任何小島，揚帆答題興建王國！';
-    if (toggleBtn) toggleBtn.textContent = '🧊 3D海域';
-
-    render2DLayer();
-  }
-
-  function render2DLayer() {
-    const fbLayer = document.getElementById('fallback-2d-layer');
-    if (!fbLayer) return;
-
-    const st = window.AppState || { currentIslandId: 'chi', chestOpened: false, clearedLevels: {} };
-    const currentId = st.currentIslandId || 'chi';
-    const boatPos = POS_2D[currentId] || POS_2D.chi;
-
-    let html = `
-      <div class="fb-lighthouse" title="貓頭鷹智慧燈塔">
-        🗼<span>智慧燈塔</span>
-      </div>
-      <div id="fb-boat-el" class="fb-boat" style="left: ${boatPos.left}; top: calc(${boatPos.top} + 38px);">⛵</div>
-    `;
-
-    if (!st.chestOpened) {
-      html += `<div id="fb-chest-el" class="fb-chest" title="點擊開啟神秘寶箱">🎁</div>`;
-    }
-
-    (window.ISLANDS_CONFIG || []).forEach(isl => {
-      const p = POS_2D[isl.id] || { left: '50%', top: '50%' };
-      const stage = getIslandBuildStage(isl, st);
-      const isReady = isl.ready || (isl.levels || []).some(
-        l => (cachedBanks[l.id] && cachedBanks[l.id].length > 0) || (l.questions && l.questions.length > 0)
-      );
-      const isActive = isl.id === currentId;
-      const stageIcons = STAGE_EMOJIS[isl.id] || [isl.icon, isl.icon, isl.icon, isl.icon, isl.icon];
-      const displayIcon = isReady ? stageIcons[stage] : isl.icon;
-
-      html += `
-        <div class="fb-island-node ${isReady ? '' : 'locked-isl'} ${isActive ? 'active' : ''}"
-             data-isl="${isl.id}"
-             style="left: ${p.left}; top: ${p.top};">
-          <div class="fb-island-foam">
-            <div class="fb-island-disc">
-              <span class="fb-build-emoji">${displayIcon}</span>
-              ${isReady ? `<span class="fb-lv-badge">Lv.${stage}</span>` : ''}
-            </div>
-          </div>
-          <div class="fb-island-pill">${isl.name}</div>
-        </div>
-      `;
-    });
-
-    fbLayer.innerHTML = html;
-
-    fbLayer.querySelectorAll('.fb-island-node').forEach(node => {
-      node.onclick = () => {
-        if (callbacks.onSelectIsland) callbacks.onSelectIsland(node.dataset.isl, true);
-      };
-    });
-
-    const chestEl = document.getElementById('fb-chest-el');
-    if (chestEl) {
-      chestEl.onclick = () => {
-        if (callbacks.onOpenChest) callbacks.onOpenChest();
-      };
-    }
-  }
-
-  function toggleViewMode() {
-    if (!webglAvailable) {
-      alert('目前瀏覽器 WebGL 資源已滿（可能開啟過多分頁），已為你啟用順暢 2.5D 繪本海圖模式！');
-      return false;
-    }
-    use3D = !use3D;
-    const canvas = document.getElementById('three-canvas');
-    const labels = document.getElementById('island-labels');
-    const fbLayer = document.getElementById('fallback-2d-layer');
-    const tipEl = document.getElementById('map-tip-text');
-
-    if (use3D) {
-      if (fbLayer) fbLayer.style.display = 'none';
-      if (canvas) canvas.style.display = 'block';
-      if (labels) labels.style.display = 'block';
-      if (tipEl) tipEl.textContent = '👆 拖曳旋轉陽光海域・點擊任何 3D 小島興建王國！';
-    } else {
-      activate2DMode();
-    }
-    return use3D;
-  }
-
-  /* ==========================================================================
-     3D 卡通渲染（Toon Shading）＋ 動態礁湖水波著色器引擎
-     ========================================================================== */
-  function createToonMaterial(hexColor, options = {}) {
-    return new THREE.MeshToonMaterial({
-      color: hexColor,
-      emissive: options.emissive || 0x000000,
-      emissiveIntensity: options.emissiveIntensity || 0
-    });
-  }
-
-  function init3DEngine(canvas, container, labelsContainerId) {
-    boatTargetPos = new THREE.Vector3(-6.5, 0.28, -1.6);
-    cameraTargetLook = new THREE.Vector3(0, 0.6, 1.0);
-    raycaster = new THREE.Raycaster();
-    pointerNDC = new THREE.Vector2();
-    clock = new THREE.Clock();
-
-    scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x7dd3fc, 0.011);
-
-    const w = container.clientWidth || window.innerWidth || 360;
-    const h = container.clientHeight || 320;
-    cameraDistance = getDefaultCamDistance(w);
-
-    camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 150);
-    updateCameraPosition(true);
-
-    renderer.setSize(w, h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-
-    // 明亮陽光三點照明
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x38bdf8, 1.25);
-    scene.add(hemiLight);
-
-    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
-    sunLight.position.set(14, 26, 14);
-    scene.add(sunLight);
-
-    const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.5);
-    fillLight.position.set(-14, 12, -12);
-    scene.add(fillLight);
-
-    buildLagoonShaderOcean();
-    buildCentralLighthouse();
-    buildAllIslands();
-    buildExplorerBoat();
-    buildMysteryChest();
-    buildSeagullsAndClouds();
-    createIslandLabels(labelsContainerId);
-    setupControls(canvas);
-
-    window.addEventListener('resize', () => {
-      if (!use3D || !container.clientWidth || !container.clientHeight) return;
-      camera.aspect = container.clientWidth / container.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
-    });
-
-    animate();
-  }
-
-  /* 自訂 GLSL 熱帶礁湖漸層水波著色器 */
-  function buildLagoonShaderOcean() {
-    const configs = window.ISLANDS_CONFIG || [];
-    const islandVecs = [];
-    for (let i = 0; i < 6; i++) {
-      const p = configs[i] ? getIslandPos(configs[i]) : { x: 0, z: 0 };
-      islandVecs.push(new THREE.Vector2(p.x, p.z));
-    }
-
-    oceanUniforms = {
-      uTime: { value: 0 },
-      uIslands: { value: islandVecs }
-    };
-
-    const vertexShader = `
-      uniform float uTime;
-      varying vec3 vWorldPos;
-      void main() {
-        vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        float w1 = sin(worldPos.x * 0.42 + uTime * 1.6) * 0.12;
-        float w2 = cos(worldPos.z * 0.38 + uTime * 1.3) * 0.12;
-        worldPos.y += w1 + w2;
-        vWorldPos = worldPos.xyz;
-        gl_Position = projectionMatrix * viewMatrix * worldPos;
-      }
-    `;
-
-    const fragmentShader = `
-      uniform float uTime;
-      uniform vec2 uIslands[6];
-      varying vec3 vWorldPos;
-
-      void main() {
-        vec3 deepSea = vec3(0.01, 0.52, 0.78);
-        vec3 midLagoon = vec3(0.14, 0.78, 0.85);
-        vec3 shallowReef = vec3(0.42, 0.94, 0.92);
-
-        float minDist = 999.0;
-        for (int i = 0; i < 6; i++) {
-          float d = distance(vWorldPos.xz, uIslands[i]);
-          minDist = min(minDist, d);
+      // 檢查是否點擊神秘寶箱
+      if (cachedState && !cachedState.chestOpened) {
+        const cx = mapW * 0.5;
+        const cy = mapH * 0.63;
+        if (Math.hypot(px - cx, py - cy) < 34 && callbacks.onOpenChest) {
+          callbacks.onOpenChest();
+          return;
         }
-        // 加上中央燈塔淺灘
-        minDist = min(minDist, length(vWorldPos.xz));
-
-        float reefFactor = smoothstep(6.2, 2.5, minDist);
-        vec3 col = mix(deepSea, midLagoon, smoothstep(14.0, 4.5, minDist));
-        col = mix(col, shallowReef, reefFactor * 0.75);
-
-        // 陽光波紋高光網格
-        float ripple = sin(vWorldPos.x * 1.6 + uTime * 2.1) * cos(vWorldPos.z * 1.6 - uTime * 1.7);
-        float sparkle = smoothstep(0.68, 0.95, ripple);
-        col += vec3(0.28, 0.34, 0.36) * sparkle;
-
-        // 島嶼邊緣動態白浪圈
-        float foamWave = sin((minDist - uTime * 0.65) * 4.5);
-        float shoreMask = smoothstep(4.2, 2.7, minDist) * smoothstep(2.2, 2.7, minDist);
-        float foam = smoothstep(0.55, 0.85, foamWave) * shoreMask;
-        col = mix(col, vec3(1.0, 1.0, 1.0), foam * 0.65);
-
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `;
-
-    const geo = new THREE.PlaneGeometry(120, 120, 48, 48);
-    geo.rotateX(-Math.PI / 2);
-
-    const mat = new THREE.ShaderMaterial({
-      uniforms: oceanUniforms,
-      vertexShader,
-      fragmentShader
-    });
-
-    const sea = new THREE.Mesh(geo, mat);
-    scene.add(sea);
-  }
-
-  function buildCentralLighthouse() {
-    const group = new THREE.Group();
-
-    const sand = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.1, 2.6, 0.45, 16),
-      createToonMaterial(0xfef08a)
-    );
-    sand.position.y = 0.22;
-    group.add(sand);
-
-    const rock = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.5, 1.9, 0.55, 12),
-      createToonMaterial(0x94a3b8)
-    );
-    rock.position.y = 0.6;
-    group.add(rock);
-
-    const tower = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.62, 0.98, 3.0, 14),
-      createToonMaterial(0xffffff)
-    );
-    tower.position.y = 2.25;
-    group.add(tower);
-
-    const stripe = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.74, 0.85, 0.85, 14),
-      createToonMaterial(0xf43f5e)
-    );
-    stripe.position.y = 2.3;
-    group.add(stripe);
-
-    const deck = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.96, 0.96, 0.16, 16),
-      createToonMaterial(0xfbbf24)
-    );
-    deck.position.y = 3.75;
-    group.add(deck);
-
-    const lantern = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.52, 0.52, 0.72, 14),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a })
-    );
-    lantern.position.y = 4.18;
-    group.add(lantern);
-
-    const beamGeo = new THREE.ConeGeometry(1.6, 7.5, 16, 1, true);
-    beamGeo.translate(0, -3.75, 0);
-    beamGeo.rotateX(Math.PI / 2);
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
-      transparent: true,
-      opacity: 0.22,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    lighthouseBeam = new THREE.Mesh(beamGeo, beamMat);
-    lighthouseBeam.position.y = 4.18;
-    group.add(lighthouseBeam);
-
-    const roof = new THREE.Mesh(
-      new THREE.ConeGeometry(0.82, 0.85, 14),
-      createToonMaterial(0xe11d48)
-    );
-    roof.position.y = 4.92;
-    group.add(roof);
-
-    // 燈塔陽台貓頭鷹博士
-    const owl = new THREE.Group();
-    owl.position.set(0, 3.85, 0.74);
-    owl.scale.setScalar(0.56);
-
-    const owlBody = new THREE.Mesh(
-      new THREE.SphereGeometry(0.55, 12, 12),
-      createToonMaterial(0xb45309)
-    );
-    owlBody.scale.set(1, 1.2, 0.9);
-    owlBody.position.y = 0.55;
-    owl.add(owlBody);
-
-    const belly = new THREE.Mesh(
-      new THREE.SphereGeometry(0.4, 10, 10),
-      createToonMaterial(0xfef3c7)
-    );
-    belly.position.set(0, 0.5, 0.3);
-    owl.add(belly);
-
-    lighthouseOwlHead = new THREE.Group();
-    lighthouseOwlHead.position.y = 1.25;
-
-    const headMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.48, 12, 12),
-      createToonMaterial(0xd97706)
-    );
-    lighthouseOwlHead.add(headMesh);
-
-    [-0.18, 0.18].forEach(ex => {
-      const eyeWhite = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      eyeWhite.position.set(ex, 0.05, 0.4);
-      lighthouseOwlHead.add(eyeWhite);
-
-      const pupil = new THREE.Mesh(
-        new THREE.SphereGeometry(0.075, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0x0f172a })
-      );
-      pupil.position.set(ex, 0.05, 0.52);
-      lighthouseOwlHead.add(pupil);
-    });
-
-    const capBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.75, 0.08, 0.75),
-      createToonMaterial(0x1e293b)
-    );
-    capBoard.position.y = 0.48;
-    capBoard.rotation.y = Math.PI / 4;
-    lighthouseOwlHead.add(capBoard);
-
-    owl.add(lighthouseOwlHead);
-    group.add(owl);
-    scene.add(group);
-  }
-
-  /* 建構 6 座小島及其「4階段動態建築群組」 */
-  function buildAllIslands() {
-    const configs = window.ISLANDS_CONFIG || [];
-    configs.forEach((isl, idx) => {
-      const pos = getIslandPos(isl);
-      const group = new THREE.Group();
-      group.position.set(pos.x, 0, pos.z);
-
-      // 呼吸白浪環
-      const foamGeo = new THREE.RingGeometry(2.95, 3.25, 32);
-      const foamMat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.65,
-        side: THREE.DoubleSide
-      });
-      const foam = new THREE.Mesh(foamGeo, foamMat);
-      foam.rotation.x = -Math.PI / 2;
-      foam.position.y = 0.06;
-      foam.userData = { phase: idx * 1.1 };
-      group.add(foam);
-      foamRings.push(foam);
-
-      // 金色軟沙灘
-      const sand = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.65, 3.05, 0.48, 16),
-        createToonMaterial(0xfef08a)
-      );
-      sand.position.y = 0.24;
-      sand.userData = { islandId: isl.id };
-      group.add(sand);
-      interactiveTargets.push(sand);
-
-      // 翠綠草坪（未開放島嶼呈柔和薄荷灰）
-      const grass = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.2, 2.45, 0.46, 16),
-        createToonMaterial(isl.ready ? 0x22c55e : 0x94a3b8)
-      );
-      grass.position.y = 0.62;
-      grass.userData = { islandId: isl.id };
-      group.add(grass);
-      interactiveTargets.push(grass);
-
-      // 島邊可愛椰子樹裝飾
-      [[-1.75, -0.75], [1.75, -0.75]].forEach(([tx, tz]) => {
-        const tree = createPalmTree();
-        tree.position.set(tx, 0.84, tz);
-        group.add(tree);
-      });
-
-      // 動態建築容器（依闖關進度 Lv.0 ~ Lv.4 自動建造）
-      const archGroup = new THREE.Group();
-      archGroup.position.set(0, 0.85, -0.35);
-      group.add(archGroup);
-      islandArchitectureGroups[isl.id] = archGroup;
-      rebuildIslandArchitecture(isl.id, isl.color || 0xf59e0b, 0);
-
-      // 四個關卡基座水晶柱
-      const offsets = [
-        { x: -1.25, z: 0.95 },
-        { x: -0.42, z: 1.42 },
-        { x: 0.42, z: 1.42 },
-        { x: 1.25, z: 0.95 }
-      ];
-
-      (isl.levels || []).forEach((lvl, lIdx) => {
-        const nodeGeo = new THREE.CylinderGeometry(0.32, 0.36, 0.26, 16);
-        const nodeMat = createToonMaterial(isl.ready ? 0xfbbf24 : 0xcbd5e1);
-        const node = new THREE.Mesh(nodeGeo, nodeMat);
-        const off = offsets[lIdx] || { x: 0, z: 1.2 };
-        node.position.set(off.x, 0.92, off.z);
-        node.userData = { islandId: isl.id, levelId: lvl.id, levelIndex: lIdx };
-        group.add(node);
-        nodeMeshes[lvl.id] = node;
-        interactiveTargets.push(node);
-      });
-
-      scene.add(group);
-      islandMeshes[isl.id] = group;
-    });
-  }
-
-  function createPalmTree() {
-    const tree = new THREE.Group();
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.13, 0.85, 8),
-      createToonMaterial(0xb45309)
-    );
-    trunk.position.y = 0.42;
-    tree.add(trunk);
-
-    for (let i = 0; i < 4; i++) {
-      const leaf = new THREE.Mesh(
-        new THREE.ConeGeometry(0.28, 0.55, 6),
-        createToonMaterial(0x16a34a)
-      );
-      const ang = (i * Math.PI) / 2;
-      leaf.position.set(Math.cos(ang) * 0.22, 0.88, Math.sin(ang) * 0.22);
-      leaf.rotation.z = Math.cos(ang) * -0.85;
-      leaf.rotation.x = Math.sin(ang) * 0.85;
-      tree.add(leaf);
-    }
-    return tree;
-  }
-
-  /* 4 階段建築進化生成引擎（Lv.0 → Lv.4 肉眼可見的城堡擴建） */
-  function rebuildIslandArchitecture(islandId, themeColor, stage) {
-    const container = islandArchitectureGroups[islandId];
-    if (!container) return;
-
-    // 清除舊建築與舊點擊目標
-    while (container.children.length > 0) {
-      const child = container.children[0];
-      const idx = interactiveTargets.indexOf(child);
-      if (idx !== -1) interactiveTargets.splice(idx, 1);
-      container.remove(child);
-    }
-
-    const mainMat = createToonMaterial(themeColor);
-    const creamMat = createToonMaterial(0xfffbeb);
-    const goldMat = createToonMaterial(0xfbbf24, { emissive: 0xf59e0b, emissiveIntensity: 0.25 });
-    const mintMat = createToonMaterial(0x10b981);
-
-    // Lv.0 基礎探險營火＋木路標
-    const basePad = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.08, 0.16, 16), creamMat);
-    basePad.position.y = 0.08;
-    container.add(basePad);
-
-    if (stage === 0) {
-      const tent = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.72, 4), mainMat);
-      tent.position.y = 0.52;
-      tent.rotation.y = Math.PI / 4;
-      container.add(tent);
-    }
-
-    // Lv.1 興建探險碼頭與迎賓拱門
-    if (stage >= 1) {
-      const dock = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.12, 1.15), createToonMaterial(0xd97706));
-      dock.position.set(0, 0.02, 2.25);
-      container.add(dock);
-
-      [-0.45, 0.45].forEach(px => {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 8), mainMat);
-        post.position.set(px, 0.52, 0.42);
-        container.add(post);
-      });
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 0.22), goldMat);
-      lintel.position.set(0, 0.98, 0.42);
-      container.add(lintel);
-    }
-
-    // Lv.2 興建主殿／主題建築一層
-    if (stage >= 2) {
-      const hall = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.85, 1.15), creamMat);
-      hall.position.set(0, 0.58, -0.15);
-      container.add(hall);
-
-      const roof1 = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.62, 4), mainMat);
-      roof1.position.set(0, 1.32, -0.15);
-      roof1.rotation.y = Math.PI / 4;
-      container.add(roof1);
-    }
-
-    // Lv.3 興建雙側塔樓與高層閣樓
-    if (stage >= 3) {
-      [-0.85, 0.85].forEach(sx => {
-        const sideTower = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.25, 10), creamMat);
-        sideTower.position.set(sx, 0.78, -0.15);
-        container.add(sideTower);
-
-        const sideRoof = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.52, 10), mainMat);
-        sideRoof.position.set(sx, 1.65, -0.15);
-        container.add(sideRoof);
-      });
-
-      const upperTier = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.85), creamMat);
-      upperTier.position.set(0, 1.72, -0.15);
-      container.add(upperTier);
-
-      const upperRoof = new THREE.Mesh(new THREE.ConeGeometry(0.78, 0.58, 4), goldMat);
-      upperRoof.position.set(0, 2.32, -0.15);
-      upperRoof.rotation.y = Math.PI / 4;
-      container.add(upperRoof);
-    }
-
-    // Lv.4 黃金繁榮王國（漂浮皇冠水晶＋旋轉榮耀光環）
-    if (stage >= 4) {
-      const crownCrystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.38, 0),
-        goldMat
-      );
-      crownCrystal.position.set(0, 3.05, -0.15);
-      crownCrystal.name = 'floatingCrystal';
-      container.add(crownCrystal);
-
-      const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.62, 0.05, 8, 24),
-        mintMat
-      );
-      halo.rotation.x = Math.PI / 2;
-      halo.position.set(0, 3.05, -0.15);
-      container.add(halo);
-    }
-
-    container.traverse(child => {
-      if (child.isMesh) {
-        child.userData = { islandId };
-        interactiveTargets.push(child);
-      }
-    });
-  }
-
-  function buildExplorerBoat() {
-    boatGroup = new THREE.Group();
-
-    const hull = new THREE.Mesh(
-      new THREE.BoxGeometry(0.98, 0.38, 1.68),
-      createToonMaterial(0xd97706)
-    );
-    hull.position.y = 0.19;
-    boatGroup.add(hull);
-
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(1.04, 0.1, 1.74),
-      createToonMaterial(0xfef08a)
-    );
-    trim.position.y = 0.36;
-    boatGroup.add(trim);
-
-    const bow = new THREE.Mesh(
-      new THREE.ConeGeometry(0.69, 0.78, 4),
-      createToonMaterial(0xf59e0b)
-    );
-    bow.rotation.x = Math.PI / 2;
-    bow.rotation.y = Math.PI / 4;
-    bow.position.set(0, 0.22, 1.18);
-    boatGroup.add(bow);
-
-    const mast = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8),
-      createToonMaterial(0xfffbeb)
-    );
-    mast.position.set(0, 0.92, -0.45);
-    boatGroup.add(mast);
-
-    const sail = new THREE.Mesh(
-      new THREE.ConeGeometry(0.65, 1.05, 3),
-      createToonMaterial(0xffffff)
-    );
-    sail.position.set(0, 1.08, -0.35);
-    boatGroup.add(sail);
-
-    wakeRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.58, 0.85, 24),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
-    );
-    wakeRing.rotation.x = -Math.PI / 2;
-    wakeRing.position.set(0, 0.08, -0.88);
-    boatGroup.add(wakeRing);
-
-    characterGroup = new THREE.Group();
-    characterGroup.position.set(0, 0.38, 0.32);
-    boatGroup.add(characterGroup);
-    setCharacterRole('captain');
-
-    boatGroup.position.copy(boatTargetPos);
-    scene.add(boatGroup);
-  }
-
-  function setCharacterRole(role) {
-    if (!use3D || !characterGroup) return;
-    while (characterGroup.children.length > 0) {
-      characterGroup.remove(characterGroup.children[0]);
-    }
-
-    const skinMat = createToonMaterial(0xfed7aa);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-    const outfitColors = { captain: 0x0284c7, mage: 0x7c3aed, pilot: 0xea580c };
-    const bodyMat = createToonMaterial(outfitColors[role] || 0x0284c7);
-
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.27, 0.46, 12), bodyMat);
-    torso.position.y = 0.25;
-    characterGroup.add(torso);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 14, 14), skinMat);
-    head.position.y = 0.69;
-    characterGroup.add(head);
-
-    [-0.1, 0.1].forEach(ex => {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), eyeMat);
-      eye.position.set(ex, 0.71, 0.26);
-      characterGroup.add(eye);
-    });
-
-    if (role === 'captain') {
-      const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.06, 14), createToonMaterial(0x0f172a));
-      hatBrim.position.y = 0.93;
-      characterGroup.add(hatBrim);
-
-      const hatCrown = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 0.3), createToonMaterial(0x1d4ed8));
-      hatCrown.position.y = 1.04;
-      characterGroup.add(hatCrown);
-
-      const cape = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.46, 0.06), createToonMaterial(0xf43f5e));
-      cape.position.set(0, 0.26, -0.22);
-      cape.rotation.x = 0.22;
-      characterGroup.add(cape);
-    } else if (role === 'mage') {
-      const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.37, 0.64, 12), createToonMaterial(0x7c3aed));
-      hatCone.position.y = 1.19;
-      characterGroup.add(hatCone);
-
-      const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 8), createToonMaterial(0xb45309));
-      staff.position.set(0.35, 0.42, 0.12);
-      characterGroup.add(staff);
-
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
-      orb.position.set(0.35, 0.89, 0.12);
-      characterGroup.add(orb);
-    } else {
-      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.31, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), createToonMaterial(0x92400e));
-      helmet.position.y = 0.71;
-      characterGroup.add(helmet);
-
-      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 8, 14), createToonMaterial(0xffffff));
-      scarf.rotation.x = Math.PI / 2;
-      scarf.position.y = 0.47;
-      characterGroup.add(scarf);
-    }
-  }
-
-  function buildMysteryChest() {
-    chestGroup = new THREE.Group();
-    const raft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.85, 0.9, 0.12, 12),
-      createToonMaterial(0xd97706)
-    );
-    chestGroup.add(raft);
-
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(0.88, 0.62, 0.68),
-      createToonMaterial(0xfbbf24, { emissive: 0xf59e0b, emissiveIntensity: 0.2 })
-    );
-    box.position.y = 0.36;
-    box.userData = { isChest: true };
-    chestGroup.add(box);
-    interactiveTargets.push(box);
-
-    chestGroup.position.set(0, 0.12, 4.4);
-    scene.add(chestGroup);
-  }
-
-  function buildSeagullsAndClouds() {
-    // 空中海鷗
-    const wingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-    for (let i = 0; i < 4; i++) {
-      const bird = new THREE.Group();
-      const leftWing = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.16), wingMat);
-      leftWing.position.x = -0.22;
-      const rightWing = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.16), wingMat);
-      rightWing.position.x = 0.22;
-      bird.add(leftWing, rightWing);
-      bird.userData = {
-        radius: 5.2 + i * 2.2,
-        speed: 0.35 + i * 0.07,
-        height: 4.8 + i * 0.65,
-        phase: i * 1.7,
-        leftWing,
-        rightWing
-      };
-      scene.add(bird);
-      seagulls.push(bird);
-    }
-
-    // 蓬鬆立體白雲
-    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
-    [
-      [-11, 7.2, -9],
-      [10, 7.8, -11],
-      [-13, 6.8, 6],
-      [12, 7.5, 5]
-    ].forEach(([cx, cy, cz], idx) => {
-      const cGroup = new THREE.Group();
-      [0, -0.7, 0.75].forEach((ox, pIdx) => {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(pIdx === 0 ? 0.95 : 0.72, 10, 10), cloudMat);
-        puff.position.set(ox, pIdx === 0 ? 0.15 : 0, 0);
-        cGroup.add(puff);
-      });
-      cGroup.position.set(cx, cy, cz);
-      cGroup.userData = { baseX: cx, phase: idx * 1.5 };
-      scene.add(cGroup);
-      clouds3D.push(cGroup);
-    });
-  }
-
-  function triggerCelebration(islandId) {
-    if (!use3D || !scene) return;
-    const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
-    const pos = isl ? getIslandPos(isl) : null;
-    const origin = pos
-      ? new THREE.Vector3(pos.x, 2.8, pos.z)
-      : boatGroup.position.clone().add(new THREE.Vector3(0, 2, 0));
-
-    const colors = [0xfbbf24, 0x34d399, 0x38bdf8, 0xfb7185, 0xa78bfa];
-    for (let i = 0; i < 42; i++) {
-      const mesh = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.15, 0),
-        new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
-      );
-      mesh.position.copy(origin);
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.random() * Math.PI * 0.65;
-      const speed = 3.0 + Math.random() * 3.4;
-      mesh.userData = {
-        vx: Math.sin(phi) * Math.cos(theta) * speed,
-        vy: Math.cos(phi) * speed + 2.0,
-        vz: Math.sin(phi) * Math.sin(theta) * speed,
-        life: 1.5
-      };
-      scene.add(mesh);
-      fireworks.push(mesh);
-    }
-  }
-
-  function syncState(state, islandsConfig, questionBanks) {
-    cachedState = state;
-    cachedIslands = islandsConfig;
-    cachedBanks = questionBanks;
-
-    if (!use3D) {
-      render2DLayer();
-      return;
-    }
-
-    islandsConfig.forEach(isl => {
-      const hasBank = (isl.levels || []).some(
-        l => (questionBanks[l.id] && questionBanks[l.id].length > 0) || (l.questions && l.questions.length > 0)
-      );
-      const isReady = isl.ready || hasBank;
-      const grp = islandMeshes[isl.id];
-      if (grp && grp.children[2]) {
-        grp.children[2].material.color.setHex(isReady ? 0x22c55e : 0x94a3b8);
       }
 
-      // 檢查建築階段是否升級，若有變化則即時重建該島 3D 建築群
-      const stage = getIslandBuildStage(isl, state);
-      if (islandBuildStageCache[isl.id] !== stage) {
-        islandBuildStageCache[isl.id] = stage;
-        rebuildIslandArchitecture(isl.id, isl.color || 0xf59e0b, stage);
-      }
-
-      (isl.levels || []).forEach(lvl => {
-        const node = nodeMeshes[lvl.id];
-        if (!node) return;
-        const cleared = !!state.clearedLevels[lvl.id];
-        if (cleared) {
-          node.material.color.setHex(0x10b981);
-          node.material.emissive.setHex(0x059669);
-          node.material.emissiveIntensity = 0.35;
-        } else if (isReady) {
-          node.material.color.setHex(0xfbbf24);
-          node.material.emissive.setHex(0x000000);
-          node.material.emissiveIntensity = 0;
-        } else {
-          node.material.color.setHex(0xcbd5e1);
+      // 檢查是否點擊任何島嶼
+      for (const isl of cachedIslands) {
+        const lay = ISLAND_LAYOUT[isl.id];
+        if (!lay) continue;
+        const ix = mapW * lay.rx;
+        const iy = mapH * lay.ry;
+        if (Math.hypot(px - ix, py - iy) < 56) {
+          if (callbacks.onSelectIsland) callbacks.onSelectIsland(isl.id, true);
+          return;
         }
-      });
+      }
     });
 
-    if (chestGroup) {
-      chestGroup.visible = !state.chestOpened;
-    }
-    setCharacterRole(state.role || 'captain');
+    requestAnimationFrame(renderMapLoop);
   }
 
-  function sailToIsland(islandId) {
-    const isl = (window.ISLANDS_CONFIG || []).find(i => i.id === islandId);
-    if (!isl) return;
-
-    if (!use3D) {
-      render2DLayer();
-      return;
-    }
-
-    const pos = getIslandPos(isl);
-    if (boatTargetPos && cameraTargetLook) {
-      boatTargetPos.set(pos.x, 0.28, pos.z + 2.8);
-      cameraTargetLook.set(pos.x * 0.22, 0.6, pos.z * 0.22 + 0.6);
-    }
+  function resizeMapCanvas() {
+    if (!mapCanvas) return;
+    const parent = mapCanvas.parentElement;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    mapW = parent.clientWidth || 360;
+    mapH = parent.clientHeight || 300;
+    mapCanvas.width = mapW * dpr;
+    mapCanvas.height = mapH * dpr;
+    mapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function resetCamera() {
-    if (!use3D || !renderer) return;
-    cameraAngle = 0;
-    cameraDistance = getDefaultCamDistance(renderer.domElement.clientWidth);
-    cameraHeight = 14.5;
-    cameraTargetLook.set(0, 0.6, 1.0);
-  }
-
-  function createIslandLabels(labelsContainerId) {
+  function createIslandTags(labelsContainerId) {
     const wrap = document.getElementById(labelsContainerId);
     if (!wrap) return;
     wrap.innerHTML = '';
@@ -991,7 +107,7 @@ window.Scene3D = (function () {
       const tag = document.createElement('div');
       tag.className = 'island-tag';
       tag.id = 'tag-' + isl.id;
-      tag.innerHTML = `<span class="tag-icon">${isl.icon}</span><span>${isl.name}</span><span class="lv-chip" id="lv-chip-${isl.id}">Lv.0</span>`;
+      tag.innerHTML = `<span>${isl.icon}</span><span>${isl.name}</span><span class="lv-chip" id="lv-chip-${isl.id}">Lv.0</span>`;
       tag.onclick = e => {
         e.stopPropagation();
         if (callbacks.onSelectIsland) callbacks.onSelectIsland(isl.id, true);
@@ -1000,199 +116,868 @@ window.Scene3D = (function () {
     });
   }
 
-  function updateIslandLabels(currentIslandId) {
-    const canvas = renderer.domElement;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (!w || !h) return;
+  function renderMapLoop(nowMs) {
+    requestAnimationFrame(renderMapLoop);
+    if (!mapCtx || !mapW || !mapH) return;
+    const t = nowMs * 0.001;
 
-    (window.ISLANDS_CONFIG || []).forEach(isl => {
-      const el = document.getElementById('tag-' + isl.id);
-      if (!el) return;
-      const pos = getIslandPos(isl);
-      const vec = new THREE.Vector3(pos.x, 3.15, pos.z);
-      vec.project(camera);
+    // 1. 熱帶礁湖多層漸層海面
+    const seaGrad = mapCtx.createRadialGradient(
+      mapW * 0.5, mapH * 0.45, 20,
+      mapW * 0.5, mapH * 0.5, Math.max(mapW, mapH) * 0.75
+    );
+    seaGrad.addColorStop(0, '#5eead4');
+    seaGrad.addColorStop(0.38, '#22d3ee');
+    seaGrad.addColorStop(0.75, '#0284c7');
+    seaGrad.addColorStop(1, '#0369a1');
+    mapCtx.fillStyle = seaGrad;
+    mapCtx.fillRect(0, 0, mapW, mapH);
 
-      if (vec.z > 1) {
-        el.style.display = 'none';
-        return;
+    // 2. 自然 S 型流動海浪絲帶（取代假波點）
+    mapCtx.lineCap = 'round';
+    for (let row = 0; row < 9; row++) {
+      const baseY = (mapH / 9) * (row + 0.5);
+      mapCtx.beginPath();
+      for (let x = -20; x <= mapW + 20; x += 18) {
+        const y = baseY + Math.sin(x * 0.025 + t * 1.4 + row * 1.3) * 5;
+        if (x === -20) mapCtx.moveTo(x, y);
+        else mapCtx.lineTo(x, y);
       }
-      el.style.display = 'inline-flex';
-      const x = Math.max(46, Math.min(w - 46, (vec.x * 0.5 + 0.5) * w));
-      const y = Math.max(36, Math.min(h - 46, (-(vec.y * 0.5) + 0.5) * h));
-      el.style.left = `${x}px`;
-      el.style.top = `${y}px`;
-      el.classList.toggle('active', isl.id === currentIslandId);
-
-      const lvChip = document.getElementById('lv-chip-' + isl.id);
-      if (lvChip && window.AppState) {
-        const stg = getIslandBuildStage(isl, window.AppState);
-        lvChip.textContent = `Lv.${stg}`;
-      }
-    });
-  }
-
-  function updateCameraPosition(instant = false) {
-    const tx = Math.sin(cameraAngle) * cameraDistance;
-    const tz = Math.cos(cameraAngle) * cameraDistance + 1.5;
-    const ty = cameraHeight;
-    if (instant) {
-      camera.position.set(tx, ty, tz);
-    } else {
-      camera.position.x += (tx - camera.position.x) * 0.14;
-      camera.position.y += (ty - camera.position.y) * 0.14;
-      camera.position.z += (tz - camera.position.z) * 0.14;
-    }
-    camera.lookAt(cameraTargetLook);
-  }
-
-  function setupControls(canvas) {
-    canvas.addEventListener('pointerdown', e => {
-      isDragging = true;
-      prevPointer = { x: e.clientX, y: e.clientY };
-      pointerDownPos = { x: e.clientX, y: e.clientY };
-    });
-
-    window.addEventListener('pointermove', e => {
-      if (!isDragging || !use3D) return;
-      const dx = e.clientX - prevPointer.x;
-      const dy = e.clientY - prevPointer.y;
-      cameraAngle -= dx * 0.007;
-      cameraHeight = Math.max(8.5, Math.min(22, cameraHeight + dy * 0.08));
-      prevPointer = { x: e.clientX, y: e.clientY };
-    });
-
-    window.addEventListener('pointerup', e => {
-      if (!isDragging || !use3D) return;
-      isDragging = false;
-      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (dist < 8) {
-        const rect = canvas.getBoundingClientRect();
-        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(pointerNDC, camera);
-        const hits = raycaster.intersectObjects(interactiveTargets, false);
-        if (hits.length > 0) {
-          const data = hits[0].object.userData;
-          if (data.isChest && callbacks.onOpenChest) {
-            callbacks.onOpenChest();
-          } else if (data.levelId && callbacks.onSelectLevel) {
-            callbacks.onSelectLevel(data.islandId, data.levelId);
-          } else if (data.islandId && callbacks.onSelectIsland) {
-            callbacks.onSelectIsland(data.islandId, true);
-          }
-        }
-      }
-    });
-
-    canvas.addEventListener('wheel', e => {
-      if (!use3D) return;
-      e.preventDefault();
-      cameraDistance = Math.max(13, Math.min(32, cameraDistance + e.deltaY * 0.01));
-    }, { passive: false });
-  }
-
-  function animate() {
-    requestAnimationFrame(animate);
-    if (!use3D) return;
-
-    const dt = Math.min(clock.getDelta(), 0.05);
-    const t = clock.getElapsedTime();
-
-    if (oceanUniforms) {
-      oceanUniforms.uTime.value = t;
+      mapCtx.strokeStyle = row % 2 === 0 ? 'rgba(255, 255, 255, 0.16)' : 'rgba(186, 230, 253, 0.12)';
+      mapCtx.lineWidth = 2.5;
+      mapCtx.stroke();
     }
 
-    foamRings.forEach(ring => {
-      const s = 1 + Math.sin(t * 2.2 + ring.userData.phase) * 0.045;
-      ring.scale.set(s, s, 1);
-      ring.material.opacity = 0.45 + Math.sin(t * 2.2 + ring.userData.phase) * 0.2;
-    });
+    // 3. 中央貓頭鷹智慧燈塔
+    drawLighthouse(mapCtx, mapW * 0.5, mapH * 0.46, t);
 
-    if (lighthouseBeam) lighthouseBeam.rotation.y = t * 0.7;
-    if (lighthouseOwlHead) lighthouseOwlHead.rotation.y = Math.sin(t * 0.9) * 0.45;
-
-    if (boatGroup && boatTargetPos) {
-      const moveVec = new THREE.Vector3().subVectors(boatTargetPos, boatGroup.position);
-      const dist = Math.hypot(moveVec.x, moveVec.z);
-      if (dist > 0.08) {
-        const targetRot = Math.atan2(moveVec.x, moveVec.z);
-        boatGroup.rotation.y += (targetRot - boatGroup.rotation.y) * 0.08;
-        if (wakeRing) {
-          wakeRing.scale.setScalar(1 + Math.sin(t * 10) * 0.25);
-          wakeRing.material.opacity = 0.65;
-        }
-      } else if (wakeRing) {
-        wakeRing.material.opacity = 0.22;
-      }
-
-      boatGroup.position.x += (boatTargetPos.x - boatGroup.position.x) * 0.055;
-      boatGroup.position.z += (boatTargetPos.z - boatGroup.position.z) * 0.055;
-      boatGroup.position.y = 0.22 + Math.sin(t * 3.1) * 0.07;
-      boatGroup.rotation.z = Math.sin(t * 2.6) * 0.055;
-    }
-
-    if (chestGroup && chestGroup.visible) {
-      chestGroup.position.y = 0.14 + Math.sin(t * 2.5) * 0.1;
-      chestGroup.rotation.y = t * 0.85;
-    }
-
-    Object.keys(islandMeshes).forEach((id, idx) => {
-      const grp = islandMeshes[id];
-      grp.position.y = Math.sin(t * 1.4 + idx) * 0.04;
-      const crystal = grp.getObjectByName('floatingCrystal');
-      if (crystal) {
-        crystal.rotation.y = t * 1.6;
-        crystal.position.y = 3.05 + Math.sin(t * 2.5) * 0.12;
-      }
-    });
-
-    seagulls.forEach(bird => {
-      const d = bird.userData;
-      const angle = t * d.speed + d.phase;
-      bird.position.set(
-        Math.cos(angle) * d.radius,
-        d.height + Math.sin(t * 2 + d.phase) * 0.25,
-        Math.sin(angle) * d.radius
+    // 4. 六座繪本插畫島嶼（沙灘、峭壁陰影、海岸白浪、4階建築）
+    const st = cachedState || { currentIslandId: 'chi', clearedLevels: {}, chestOpened: false };
+    cachedIslands.forEach((isl, idx) => {
+      const lay = ISLAND_LAYOUT[isl.id];
+      if (!lay) return;
+      const ix = mapW * lay.rx;
+      const iy = mapH * lay.ry;
+      const isReady = isl.ready || (isl.levels || []).some(
+        l => (cachedBanks[l.id] && cachedBanks[l.id].length > 0) || (l.questions && l.questions.length > 0)
       );
-      bird.rotation.y = -angle;
-      const flap = Math.sin(t * 8 + d.phase) * 0.45;
-      d.leftWing.rotation.z = flap;
-      d.rightWing.rotation.z = -flap;
+      const stage = getBuildStage(isl, st);
+      const isSelected = st.currentIslandId === isl.id;
+
+      drawStorybookIsland(mapCtx, ix, iy, lay, isReady, stage, isSelected, t + idx);
+
+      // 同步更新浮動名牌位置
+      const tagEl = document.getElementById('tag-' + isl.id);
+      if (tagEl) {
+        tagEl.style.left = `${ix}px`;
+        tagEl.style.top = `${iy + 30}px`;
+        tagEl.classList.toggle('active', isSelected);
+        const chip = document.getElementById('lv-chip-' + isl.id);
+        if (chip) chip.textContent = isReady ? `Lv.${stage}` : '預告';
+      }
     });
 
-    clouds3D.forEach(c => {
-      c.position.x = c.userData.baseX + Math.sin(t * 0.25 + c.userData.phase) * 1.6;
-    });
+    // 5. 海上神秘補給寶箱
+    if (!st.chestOpened) {
+      drawFloatingChest(mapCtx, mapW * 0.5, mapH * 0.63, t);
+    }
 
-    for (let i = fireworks.length - 1; i >= 0; i--) {
-      const p = fireworks[i];
-      p.userData.life -= dt;
-      if (p.userData.life <= 0) {
-        scene.remove(p);
-        fireworks.splice(i, 1);
+    // 6. 探險小船航行與白色尾跡
+    updateAndDrawBoat(mapCtx, t);
+
+    // 7. 柔和飄動雲朵與海鷗
+    drawCloudsAndGulls(mapCtx, t);
+
+    // 8. 慶典彩帶煙花粒子
+    updateCelebrationParticles(mapCtx);
+  }
+
+  function drawLighthouse(ctx, x, y, t) {
+    // 燈塔礁石淺灘
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 10, 34, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 8, 25, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 旋轉光束
+    ctx.save();
+    ctx.translate(x, y - 22);
+    ctx.rotate(Math.sin(t * 0.9) * 0.85);
+    const beamGrad = ctx.createLinearGradient(0, 0, 95, 0);
+    beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+    beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -4);
+    ctx.lineTo(95, -24);
+    ctx.lineTo(95, 24);
+    ctx.lineTo(0, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 紅白燈塔塔身
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y + 6);
+    ctx.lineTo(x - 6, y - 20);
+    ctx.lineTo(x + 6, y - 20);
+    ctx.lineTo(x + 10, y + 6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillRect(x - 8, y - 10, 16, 7);
+
+    // 燈室與尖頂
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(x - 5, y - 26, 10, 6);
+    ctx.fillStyle = '#e11d48';
+    ctx.beginPath();
+    ctx.moveTo(x - 8, y - 26);
+    ctx.lineTo(x, y - 35);
+    ctx.lineTo(x + 8, y - 26);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawStorybookIsland(ctx, x, y, lay, isReady, stage, isSelected, phase) {
+    const breathe = Math.sin(phase * 2.2) * 3;
+
+    // 選中光環
+    if (isSelected) {
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.9)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 4, 56 + breathe * 0.5, 34 + breathe * 0.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 呼吸白色浪花圈
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 5, 51 + breathe, 30 + breathe * 0.6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 海岸峭壁陰影
+    ctx.fillStyle = isReady ? lay.cliff : '#475569';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 8, 44, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 暖金色軟沙灘
+    ctx.fillStyle = lay.sand;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 3, 44, 23, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 翠綠草坪山丘
+    ctx.fillStyle = isReady ? lay.grass : '#94a3b8';
+    ctx.beginPath();
+    ctx.ellipse(x, y - 1, 35, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 兩棵小椰樹
+    drawMiniPalm(ctx, x - 24, y - 4);
+    drawMiniPalm(ctx, x + 24, y - 4);
+
+    // 4 階段王國地標建築插畫
+    drawIslandCastle(ctx, x, y - 5, lay.roof, stage, isReady);
+  }
+
+  function drawMiniPalm(ctx, x, y) {
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x - 2, y - 8, x, y - 14);
+    ctx.stroke();
+
+    ctx.fillStyle = '#15803d';
+    [[-6, -2], [6, -2], [-4, -6], [4, -6]].forEach(([dx, dy]) => {
+      ctx.beginPath();
+      ctx.ellipse(x + dx, y - 14 + dy, 5, 2.2, dx * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawIslandCastle(ctx, x, y, roofColor, stage, isReady) {
+    if (!isReady || stage === 0) {
+      // Lv.0 探險帳篷
+      ctx.fillStyle = isReady ? roofColor : '#64748b';
+      ctx.beginPath();
+      ctx.moveTo(x - 11, y + 2);
+      ctx.lineTo(x, y - 14);
+      ctx.lineTo(x + 11, y + 2);
+      ctx.closePath();
+      ctx.fill();
+      return;
+    }
+
+    // Lv.1+ 主殿底座
+    ctx.fillStyle = '#fffbeb';
+    ctx.fillRect(x - 13, y - 12, 26, 14);
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x - 13, y - 12, 26, 14);
+
+    // 屋頂
+    ctx.fillStyle = roofColor;
+    ctx.beginPath();
+    ctx.moveTo(x - 16, y - 12);
+    ctx.lineTo(x, y - 24);
+    ctx.lineTo(x + 16, y - 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lv.2+ 雙側塔樓
+    if (stage >= 2) {
+      [-15, 15].forEach(ox => {
+        ctx.fillStyle = '#fffbeb';
+        ctx.fillRect(x + ox - 4, y - 18, 8, 18);
+        ctx.fillStyle = roofColor;
+        ctx.beginPath();
+        ctx.moveTo(x + ox - 6, y - 18);
+        ctx.lineTo(x + ox, y - 27);
+        ctx.lineTo(x + ox + 6, y - 18);
+        ctx.closePath();
+        ctx.fill();
+      });
+    }
+
+    // Lv.3+ 中央高閣
+    if (stage >= 3) {
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(x - 8, y - 29, 16, 10);
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(x - 10, y - 29);
+      ctx.lineTo(x, y - 39);
+      ctx.lineTo(x + 10, y - 29);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Lv.4 黃金王冠閃星
+    if (stage >= 4) {
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(x, y - 44, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawFloatingChest(ctx, x, y, t) {
+    const bob = Math.sin(t * 3) * 3;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 10, 18, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(x - 11, y - 8 + bob, 22, 15);
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 11, y - 8 + bob, 22, 15);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(x - 3, y - 3 + bob, 6, 6);
+  }
+
+  function updateAndDrawBoat(ctx, t) {
+    const dx = boatTarget.x - boatPos.x;
+    const dy = boatTarget.y - boatPos.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > 0.003) {
+      boatPos.x += dx * 0.06;
+      boatPos.y += dy * 0.06;
+      boatAngle = Math.atan2(dy, dx);
+      if (Math.random() < 0.45) {
+        wakeTrail.push({ x: boatPos.x * mapW, y: boatPos.y * mapH, r: 4, alpha: 0.75 });
+      }
+    }
+
+    for (let i = wakeTrail.length - 1; i >= 0; i--) {
+      const w = wakeTrail[i];
+      w.r += 0.45;
+      w.alpha -= 0.025;
+      if (w.alpha <= 0) {
+        wakeTrail.splice(i, 1);
         continue;
       }
-      p.userData.vy -= 5.2 * dt;
-      p.position.x += p.userData.vx * dt;
-      p.position.y += p.userData.vy * dt;
-      p.position.z += p.userData.vz * dt;
-      p.scale.setScalar(Math.max(0.01, p.userData.life / 1.5));
+      ctx.strokeStyle = `rgba(255, 255, 255, ${w.alpha})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
-    updateCameraPosition(false);
-    updateIslandLabels(window.AppState ? window.AppState.currentIslandId : 'chi');
-    renderer.render(scene, camera);
+    const bx = boatPos.x * mapW;
+    const by = boatPos.y * mapH + Math.sin(t * 3.5) * 2.5;
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(Math.sin(t * 3) * 0.06);
+
+    // 木船身
+    ctx.fillStyle = '#d97706';
+    ctx.beginPath();
+    ctx.moveTo(-14, 0);
+    ctx.lineTo(14, 0);
+    ctx.lineTo(9, 8);
+    ctx.lineTo(-9, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // 桅杆與白帆
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(-1, -18);
+    ctx.lineTo(12, -2);
+    ctx.lineTo(-1, -2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 小紅旗
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillRect(-7, -21, 6, 4);
+    ctx.restore();
   }
+
+  function drawCloudsAndGulls(ctx, t) {
+    CLOUDS.forEach(c => {
+      const cx = ((c.x + t * c.spd) % 1.2 - 0.1) * mapW;
+      const cy = c.y * mapH;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14 * c.s, 0, Math.PI * 2);
+      ctx.arc(cx + 12 * c.s, cy - 3 * c.s, 11 * c.s, 0, Math.PI * 2);
+      ctx.arc(cx - 11 * c.s, cy + 1 * c.s, 10 * c.s, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function updateCelebrationParticles(ctx) {
+    for (let i = celebrationParticles.length - 1; i >= 0; i--) {
+      const p = celebrationParticles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.18;
+      p.life -= 0.02;
+      if (p.life <= 0) {
+        celebrationParticles.splice(i, 1);
+        continue;
+      }
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = p.life;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function triggerCelebration(islandId) {
+    const lay = ISLAND_LAYOUT[islandId] || { rx: 0.5, ry: 0.5 };
+    const ox = mapW * lay.rx;
+    const oy = mapH * lay.ry;
+    const colors = ['#fde047', '#34d399', '#38bdf8', '#fb7185', '#a78bfa'];
+    for (let i = 0; i < 45; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2 + Math.random() * 4.5;
+      celebrationParticles.push({
+        x: ox,
+        y: oy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 2.5,
+        color: colors[i % colors.length],
+        life: 1.0
+      });
+    }
+  }
+
+  function syncState(state, islandsConfig, questionBanks) {
+    cachedState = state;
+    cachedIslands = islandsConfig;
+    cachedBanks = questionBanks;
+  }
+
+  function sailToIsland(islandId) {
+    const lay = ISLAND_LAYOUT[islandId];
+    if (lay) {
+      boatTarget = { x: lay.rx, y: lay.ry + 0.06 };
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     第二部分：四大遊戲戰鬥畫布引擎（航道衝刺 / 水晶塔防 / 神獸進化 / Boss戰）
+     -------------------------------------------------------------------------- */
+  const ArenaEngine = (function () {
+    let canvas = null;
+    let ctx = null;
+    let rafId = null;
+    let active = false;
+
+    let mode = 'lane'; // 'lane' | 'td' | 'beast' | 'boss'
+    let question = null;
+    let answered = false;
+    let selectedIdx = -1;
+    let eliminatedSet = new Set();
+
+    let upgrades = { cannon: 1, shield: 1, hourglass: 1, magnet: 1 };
+    let islandMeta = { id: 'chi', icon: '🏮', name: '中文島' };
+    let beastStage = 1;
+
+    // 動畫狀態變數
+    let shipLane = 0;
+    let shipVisualX = 0;
+    let gateProgress = 0; // 0 -> 1
+    let boostTimer = 0;
+
+    let monsters = [];
+    let projectiles = [];
+    let floatTexts = [];
+    let bossHP = 100;
+    let bossMaxHP = 100;
+    let bossShake = 0;
+    let ultFlash = 0;
+    let feedBeamTimer = 0;
+
+    let onSelectOptionCallback = null;
+
+    function startRound(config) {
+      canvas = document.getElementById('game-canvas');
+      if (!canvas) return;
+      ctx = canvas.getContext('2d');
+
+      mode = config.mode || 'lane';
+      question = config.question;
+      upgrades = config.upgrades || upgrades;
+      islandMeta = config.island || islandMeta;
+      beastStage = config.beastStage || 1;
+      bossHP = config.bossHP ?? 100;
+      bossMaxHP = config.bossMaxHP ?? 100;
+      onSelectOptionCallback = config.onSelectOption;
+
+      answered = false;
+      selectedIdx = -1;
+      eliminatedSet = new Set();
+      gateProgress = 0;
+      boostTimer = 0;
+      feedBeamTimer = 0;
+      ultFlash = 0;
+      projectiles = [];
+      floatTexts = [];
+
+      const count = question.options.length;
+      shipLane = Math.floor(count / 2);
+      shipVisualX = shipLane;
+
+      if (mode === 'td') {
+        monsters = [
+          { t: 0.05, hp: 3, maxHp: 3, emoji: '🦀' },
+          { t: 0.22, hp: 3, maxHp: 3, emoji: '🐙' },
+          { t: 0.40, hp: 4, maxHp: 4, emoji: '🦈' }
+        ];
+      }
+
+      resizeArenaCanvas();
+      canvas.onclick = handleCanvasTap;
+
+      if (!active) {
+        active = true;
+        rafId = requestAnimationFrame(loop);
+      }
+    }
+
+    function stop() {
+      active = false;
+      if (rafId) cancelAnimationFrame(rafId);
+    }
+
+    function resizeArenaCanvas() {
+      if (!canvas || !canvas.parentElement) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.parentElement.clientWidth || 340;
+      const h = canvas.parentElement.clientHeight || 200;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function eliminateOneWrong(wrongIdx) {
+      eliminatedSet.add(wrongIdx);
+    }
+
+    function resolveAnswer(idx, isCorrect) {
+      answered = true;
+      selectedIdx = idx;
+      shipLane = idx;
+
+      const w = canvas ? canvas.parentElement.clientWidth : 340;
+      const h = canvas ? canvas.parentElement.clientHeight : 200;
+
+      if (mode === 'lane') {
+        gateProgress = 0.86;
+        if (isCorrect) boostTimer = 1.2;
+      } else if (mode === 'td') {
+        if (isCorrect) {
+          monsters.forEach((m, i) => {
+            projectiles.push({
+              x: w * (0.25 + i * 0.22),
+              y: h * 0.28,
+              tx: w * (0.15 + m.t * 0.7),
+              ty: h * 0.65,
+              color: i === 0 ? '#f97316' : i === 1 ? '#38bdf8' : '#a855f7',
+              life: 1.0
+            });
+          });
+          floatTexts.push({ x: w * 0.5, y: h * 0.4, text: '💥 砲塔齊射！擊退海怪！', color: '#fde047', life: 1.3 });
+        } else {
+          floatTexts.push({ x: w * 0.5, y: h * 0.4, text: '🛡️ 護盾擋住怪獸衝擊！', color: '#fda4af', life: 1.3 });
+        }
+      } else if (mode === 'beast') {
+        if (isCorrect) {
+          feedBeamTimer = 1.2;
+          beastStage = Math.min(3, beastStage + 1);
+          floatTexts.push({ x: w * 0.5, y: h * 0.35, text: '✨ 吸收能量果！神獸力量大增！', color: '#fde047', life: 1.3 });
+        }
+      } else if (mode === 'boss') {
+        if (isCorrect) {
+          const dmg = 18 + (upgrades.cannon || 1) * 5;
+          bossHP = Math.max(0, bossHP - dmg);
+          bossShake = 1.0;
+          projectiles.push({
+            x: w * 0.24,
+            y: h * 0.56,
+            tx: w * 0.76,
+            ty: h * 0.52,
+            color: '#fbbf24',
+            life: 1.0
+          });
+          floatTexts.push({ x: w * 0.74, y: h * 0.3, text: `💥 -${dmg} HP`, color: '#fde047', life: 1.3 });
+        } else {
+          projectiles.push({
+            x: w * 0.74,
+            y: h * 0.52,
+            tx: w * 0.24,
+            ty: h * 0.56,
+            color: '#f43f5e',
+            life: 1.0
+          });
+          floatTexts.push({ x: w * 0.26, y: h * 0.32, text: '🛡️ 護盾抵擋海怪反擊！', color: '#fda4af', life: 1.3 });
+        }
+      }
+    }
+
+    function triggerUltimate() {
+      if (!canvas) return;
+      const w = canvas.parentElement.clientWidth;
+      const h = canvas.parentElement.clientHeight;
+      ultFlash = 1.0;
+      bossHP = Math.max(0, bossHP - 30);
+      bossShake = 1.2;
+      floatTexts.push({ x: w * 0.5, y: h * 0.35, text: '⚡ 全屏雷電必殺技！暴擊 -30！', color: '#fde047', life: 1.5 });
+    }
+
+    function handleCanvasTap(e) {
+      if (!question || answered) return;
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const w = rect.width;
+      const count = question.options.length;
+      const laneIdx = Math.min(count - 1, Math.max(0, Math.floor((px / w) * count)));
+      if (eliminatedSet.has(laneIdx)) return;
+
+      shipLane = laneIdx;
+      if (onSelectOptionCallback) {
+        onSelectOptionCallback(laneIdx);
+      }
+    }
+
+    function loop(now) {
+      if (!active) return;
+      rafId = requestAnimationFrame(loop);
+      if (!ctx || !canvas || !question) return;
+
+      const w = canvas.parentElement.clientWidth || 340;
+      const h = canvas.parentElement.clientHeight || 200;
+      const t = now * 0.001;
+
+      if (mode === 'lane') drawLaneMode(ctx, w, h, t);
+      else if (mode === 'td') drawTowerDefenseMode(ctx, w, h, t);
+      else if (mode === 'beast') drawBeastMode(ctx, w, h, t);
+      else drawBossMode(ctx, w, h, t);
+
+      // 繪製砲彈與飄浮傷害文字
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.life -= 0.045;
+        if (p.life <= 0) {
+          projectiles.splice(i, 1);
+          continue;
+        }
+        const prog = 1 - p.life;
+        const cx = p.x + (p.tx - p.x) * prog;
+        const cy = p.y + (p.ty - p.y) * prog - Math.sin(prog * Math.PI) * 35;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = floatTexts.length - 1; i >= 0; i--) {
+        const ft = floatTexts[i];
+        ft.y -= 0.6;
+        ft.life -= 0.025;
+        if (ft.life <= 0) {
+          floatTexts.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, ft.life);
+        ctx.font = '900 15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+
+      if (ultFlash > 0) {
+        ctx.fillStyle = `rgba(254, 240, 138, ${ultFlash * 0.55})`;
+        ctx.fillRect(0, 0, w, h);
+        ultFlash -= 0.05;
+      }
+    }
+
+    /* 玩法 1：極速航道衝刺 */
+    function drawLaneMode(ctx, w, h, t) {
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+      skyGrad.addColorStop(0, '#38bdf8');
+      skyGrad.addColorStop(0.35, '#0284c7');
+      skyGrad.addColorStop(1, '#0c4a6e');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      const count = question.options.length;
+      const laneW = w / count;
+
+      // 速度線
+      const speedMult = boostTimer > 0 ? 2.4 : Math.max(0.55, 1.1 - (upgrades.hourglass - 1) * 0.05);
+      if (boostTimer > 0) boostTimer -= 0.02;
+
+      for (let i = 1; i < count; i++) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.setLineDash([12, 10]);
+        ctx.lineDashOffset = -t * 140 * speedMult;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(i * laneW, 0);
+        ctx.lineTo(i * laneW, h);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // 緩緩推進的水門
+      if (!answered) {
+        gateProgress = Math.min(0.76, gateProgress + 0.0012 * speedMult);
+      }
+      const gateY = 34 + gateProgress * (h - 92);
+      const letters = ['A', 'B', 'C', 'D'];
+
+      for (let i = 0; i < count; i++) {
+        const gx = i * laneW + laneW * 0.5;
+        const isElim = eliminatedSet.has(i);
+        ctx.save();
+        if (isElim) ctx.globalAlpha = 0.25;
+
+        // 水門拱柱
+        ctx.fillStyle =
+          answered && i === question.correctIndex
+            ? '#10b981'
+            : answered && i === selectedIdx
+            ? '#f43f5e'
+            : '#fbbf24';
+        ctx.beginPath();
+        ctx.roundRect(i * laneW + 8, gateY - 18, laneW - 16, 34, 10);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 13px sans-serif';
+        ctx.textAlign = 'center';
+        const label = `${letters[i]}. ${question.options[i]}`;
+        ctx.fillText(label.length > 9 ? label.slice(0, 8) + '…' : label, gx, gateY + 4);
+        ctx.restore();
+      }
+
+      // 探險小船
+      shipVisualX += (shipLane - shipVisualX) * 0.22;
+      const sx = shipVisualX * laneW + laneW * 0.5;
+      const sy = h - 30 + Math.sin(t * 8) * 2;
+      ctx.font = '32px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(boostTimer > 0 ? '🚀' : '⛵', sx, sy);
+    }
+
+    /* 玩法 2：島嶼水晶塔防 */
+    function drawTowerDefenseMode(ctx, w, h, t) {
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(0, 0, w, h);
+
+      // 沙石彎曲小徑
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 28;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(20, h * 0.68);
+      ctx.quadraticCurveTo(w * 0.5, h * 0.55, w - 36, h * 0.68);
+      ctx.stroke();
+
+      // 三座元素砲塔
+      const towerIcons = ['🔥', '❄️', '🎵'];
+      [0.24, 0.5, 0.76].forEach((rx, idx) => {
+        const tx = w * rx;
+        const ty = h * 0.3;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(tx, ty, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = '22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(towerIcons[idx], tx, ty + 8);
+      });
+
+      // 島心守護水晶
+      ctx.font = '34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('💎', w - 34, h * 0.72 + Math.sin(t * 4) * 3);
+
+      // 進攻海怪
+      const slowFactor = Math.max(0.45, 1 - (upgrades.hourglass - 1) * 0.06);
+      monsters.forEach(m => {
+        if (!answered) {
+          m.t += 0.0007 * slowFactor;
+          if (m.t > 0.82) m.t = 0.05;
+        }
+        const mx = 28 + m.t * (w - 85);
+        const my = h * 0.68 + Math.sin(t * 6 + m.t * 10) * 3;
+        ctx.font = '26px sans-serif';
+        ctx.fillText(m.emoji, mx, my);
+      });
+    }
+
+    /* 玩法 3：守護神獸進化 */
+    function drawBeastMode(ctx, w, h, t) {
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#4c1d95');
+      bg.addColorStop(1, '#1e1b4b');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // 魔法陣光環
+      const cx = w * 0.5;
+      const cy = h * 0.72;
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 12, 58 + Math.sin(t * 3) * 4, 18, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 神獸形態（隨階段進化）
+      const beastForms = ['🥚', '🐣', '🐉', '🦄'];
+      const icon = beastForms[Math.min(3, beastStage)] || '🐉';
+      ctx.font = `${44 + beastStage * 4}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(icon, cx, cy + Math.sin(t * 4) * 4);
+
+      // 漂浮能量果實
+      const count = question.options.length;
+      const letters = ['A', 'B', 'C', 'D'];
+      question.options.forEach((opt, i) => {
+        if (eliminatedSet.has(i)) return;
+        const fx = (w / (count + 1)) * (i + 1);
+        const fy = h * 0.26 + Math.sin(t * 3 + i * 1.4) * 6;
+
+        ctx.fillStyle = answered && i === question.correctIndex ? '#10b981' : '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 13px sans-serif';
+        ctx.fillText(letters[i], fx, fy + 4);
+      });
+
+      if (feedBeamTimer > 0) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(cx, h * 0.25);
+        ctx.lineTo(cx, cy - 15);
+        ctx.stroke();
+        feedBeamTimer -= 0.03;
+      }
+    }
+
+    /* 玩法 4：海戰 Boss 終極對決 */
+    function drawBossMode(ctx, w, h, t) {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#0369a1');
+      sky.addColorStop(0.6, '#0284c7');
+      sky.addColorStop(1, '#0f172a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      // 波浪
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fillRect(0, h * 0.72, w, h * 0.28);
+
+      // 我方戰船
+      const px = w * 0.22;
+      const py = h * 0.65 + Math.sin(t * 4) * 3;
+      ctx.font = '42px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⛵', px, py);
+
+      // 巨型海怪 Boss
+      const shakeX = bossShake > 0 ? Math.sin(t * 45) * 6 : 0;
+      if (bossShake > 0) bossShake -= 0.04;
+      const bx = w * 0.76 + shakeX;
+      const by = h * 0.64 + Math.cos(t * 3) * 4;
+      ctx.font = '54px sans-serif';
+      ctx.fillText('🐙', bx, by);
+
+      // Boss 血條
+      const barW = 110;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+      ctx.fillRect(bx - barW / 2, by - 58, barW, 10);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(bx - barW / 2, by - 58, barW * (bossHP / bossMaxHP), 10);
+    }
+
+    return {
+      startRound,
+      stop,
+      resolveAnswer,
+      eliminateOneWrong,
+      triggerUltimate,
+      getBossHP: () => bossHP
+    };
+  })();
 
   return {
     init,
-    setCharacterRole,
     syncState,
     sailToIsland,
-    resetCamera,
     triggerCelebration,
-    toggleViewMode,
-    is3DActive: () => use3D
+    ArenaEngine
   };
 })();
