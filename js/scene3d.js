@@ -1,5 +1,5 @@
 /* ============================================================================
-   js/scene.js — 3D WebGL 跳格群島 ＋ 自動 2D 動態群島海圖雙引擎（座標兼容防呆版）
+   js/scene3d.js — 3D WebGL 跳格群島 ＋ 自動 2D 動態群島海圖雙引擎
    ============================================================================ */
 window.Scene3D = (function () {
   let use3D = false;
@@ -323,7 +323,7 @@ window.Scene3D = (function () {
     lantern.position.y = 4.2;
     group.add(lantern);
 
-    const beamGeo = new ConeGeometrySafe(1.6, 7.5, 16, 1, true);
+    const beamGeo = new THREE.ConeGeometry(1.6, 7.5, 16, 1, true);
     beamGeo.translate(0, -3.75, 0);
     beamGeo.rotateX(Math.PI / 2);
     const beamMat = new THREE.MeshBasicMaterial({
@@ -399,10 +399,6 @@ window.Scene3D = (function () {
     owl.add(lighthouseOwlHead);
     group.add(owl);
     scene.add(group);
-  }
-
-  function ConeGeometrySafe(r, h, seg, hSeg, open) {
-    return new THREE.ConeGeometry(r, h, seg, hSeg, open);
   }
 
   function buildAllIslands() {
