@@ -1,250 +1,347 @@
 /* ============================================================================
-   自家 Web Audio API 合成器：背景音樂（海域探索／答題專注雙模式）＋ 8 種情境聲效
-   無需任何外部 mp3/wav 檔案，支援離線與手機瀏覽器自動解鎖
+   js/audio.js — 自家 Web Audio API 合成背景音樂（BGM）與 8 種情境聲效（SFX）
+   免外部音訊檔案，支援離線雙擊運行與自動音量防破音壓縮
    ============================================================================ */
 window.AudioEngine = (function () {
   let ctx = null;
   let masterGain = null;
+  let bgmGain = null;
+  let sfxGain = null;
+
+  let currentBGM = 'off';
   let bgmTimer = null;
   let stepIndex = 0;
+  let oceanNoiseNode = null;
+  let oceanFilter = null;
 
-  const state = {
-    sfxOn: true,
-    bgmOn: true,
-    mode: 'sea' // 'sea' | 'quiz'
-  };
-
-  // 五聲音階與輕快伴奏音高（Hz）
-  const SEA_MELODY = [
-    261.63, 0, 329.63, 392.00, 440.00, 0, 392.00, 329.63,
-    293.66, 0, 349.23, 440.00, 392.00, 0, 329.63, 0
-  ];
-  const SEA_BASS = [
-    130.81, 0, 0, 0, 174.61, 0, 0, 0,
-    146.83, 0, 0, 0, 196.00, 0, 0, 0
-  ];
-
-  const QUIZ_MELODY = [
-    392.00, 440.00, 523.25, 0, 440.00, 523.25, 659.25, 0,
-    587.33, 523.25, 440.00, 392.00, 440.00, 0, 523.25, 0
-  ];
-  const QUIZ_BASS = [
-    196.00, 0, 261.63, 0, 220.00, 0, 261.63, 0,
-    174.61, 0, 220.00, 0, 196.00, 0, 261.63, 0
-  ];
-
+  /* --------------------------------------------------------------------------
+     初始化與喚醒 AudioContext
+     -------------------------------------------------------------------------- */
   function ensureContext() {
     if (!ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       ctx = new AudioCtx();
+
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -16;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.01;
+      compressor.release.value = 0.15;
+
       masterGain = ctx.createGain();
       masterGain.gain.value = 0.85;
+
+      bgmGain = ctx.createGain();
+      bgmGain.gain.value = 0.28;
+
+      sfxGain = ctx.createGain();
+      sfxGain.gain.value = 0.65;
+
+      bgmGain.connect(compressor);
+      sfxGain.connect(compressor);
+      compressor.connect(masterGain);
       masterGain.connect(ctx.destination);
     }
+
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
     return ctx;
   }
 
-  function playNote(freq, { type = 'sine', duration = 0.2, gain = 0.12, delay = 0, slideTo = null } = {}) {
+  /* --------------------------------------------------------------------------
+     基礎音色合成工具（木琴、鈴聲、銅管、海浪白噪音）
+     -------------------------------------------------------------------------- */
+  function playTone(freq, duration, options = {}) {
     const ac = ensureContext();
-    if (!ac || !freq) return;
-    const t0 = ac.currentTime + delay;
+    if (!ac) return;
+
+    const {
+      type = 'sine',
+      gain = 0.25,
+      attack = 0.012,
+      delay = 0,
+      slideTo = null,
+      target = sfxGain
+    } = options;
+
+    const now = ac.currentTime + delay;
     const osc = ac.createOscillator();
     const env = ac.createGain();
 
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
+    osc.frequency.setValueAtTime(freq, now);
     if (slideTo) {
-      osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + duration);
+      osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
     }
 
-    env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(gain, t0 + 0.015);
-    env.gain.exponentialRampToValueAtTime(0.0008, t0 + duration);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(gain, now + attack);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(env);
-    env.connect(masterGain);
-    osc.start(t0);
-    osc.stop(t0 + duration + 0.02);
+    env.connect(target);
+
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
   }
 
-  // 合成白噪音（用於海浪聲、翻書聲、煙花爆裂聲）
-  function playFilteredNoise({ duration = 0.5, filterType = 'lowpass', freqStart = 600, freqEnd = 200, gain = 0.06, delay = 0 } = {}) {
+  function playNoiseBurst(duration, options = {}) {
     const ac = ensureContext();
     if (!ac) return;
-    const sampleRate = ac.sampleRate;
-    const length = Math.floor(sampleRate * duration);
-    const buffer = ac.createBuffer(1, length, sampleRate);
+
+    const {
+      filterType = 'bandpass',
+      freq = 900,
+      endFreq = null,
+      q = 1.2,
+      gain = 0.18,
+      delay = 0,
+      target = sfxGain
+    } = options;
+
+    const now = ac.currentTime + delay;
+    const bufferSize = Math.max(1, Math.floor(ac.sampleRate * duration));
+    const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
+    for (let i = 0; i < bufferSize; i++) {
       data[i] = Math.random() * 2 - 1;
     }
 
-    const t0 = ac.currentTime + delay;
     const noise = ac.createBufferSource();
     noise.buffer = buffer;
 
     const filter = ac.createBiquadFilter();
     filter.type = filterType;
-    filter.frequency.setValueAtTime(freqStart, t0);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t0 + duration);
+    filter.frequency.setValueAtTime(freq, now);
+    if (endFreq) {
+      filter.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+    }
+    filter.Q.value = q;
 
     const env = ac.createGain();
-    env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(gain, t0 + duration * 0.25);
-    env.gain.exponentialRampToValueAtTime(0.0005, t0 + duration);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(gain, now + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     noise.connect(filter);
     filter.connect(env);
-    env.connect(masterGain);
-    noise.start(t0);
-    noise.stop(t0 + duration + 0.02);
+    env.connect(target);
+
+    noise.start(now);
+    noise.stop(now + duration + 0.02);
   }
 
-  function startBgmLoop() {
-    if (bgmTimer) clearInterval(bgmTimer);
-    const intervalMs = state.mode === 'quiz' ? 280 : 380;
+  /* --------------------------------------------------------------------------
+     海浪背景底噪（海域探索模式專用）
+     -------------------------------------------------------------------------- */
+  function startOceanAmbience() {
+    const ac = ensureContext();
+    if (!ac || oceanNoiseNode) return;
 
-    bgmTimer = setInterval(() => {
-      if (!state.bgmOn) return;
-      const ac = ensureContext();
-      if (!ac || ac.state !== 'running') return;
+    const length = ac.sampleRate * 4;
+    const buffer = ac.createBuffer(1, length, ac.sampleRate);
+    const data = buffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      data[i] = (lastOut + 0.03 * white) / 1.03;
+      lastOut = data[i];
+      data[i] *= 2.5;
+    }
 
-      const idx = stepIndex % 16;
-      if (state.mode === 'sea') {
-        const m = SEA_MELODY[idx];
-        const b = SEA_BASS[idx];
-        if (m) playNote(m, { type: 'sine', duration: 0.48, gain: 0.042 });
-        if (b) playNote(b, { type: 'triangle', duration: 0.85, gain: 0.032 });
-        // 每 16 拍加入一次輕柔遠處海浪拍岸聲
-        if (idx === 0) {
-          playFilteredNoise({ duration: 2.4, filterType: 'lowpass', freqStart: 420, freqEnd: 140, gain: 0.028 });
-        }
-      } else {
-        const m = QUIZ_MELODY[idx];
-        const b = QUIZ_BASS[idx];
-        if (m) playNote(m, { type: 'triangle', duration: 0.26, gain: 0.036 });
-        if (b) playNote(b, { type: 'sine', duration: 0.35, gain: 0.028 });
-      }
-      stepIndex++;
-    }, intervalMs);
+    oceanNoiseNode = ac.createBufferSource();
+    oceanNoiseNode.buffer = buffer;
+    oceanNoiseNode.loop = true;
+
+    oceanFilter = ac.createBiquadFilter();
+    oceanFilter.type = 'lowpass';
+    oceanFilter.frequency.value = 340;
+
+    const surfGain = ac.createGain();
+    surfGain.gain.value = 0.14;
+
+    oceanNoiseNode.connect(oceanFilter);
+    oceanFilter.connect(surfGain);
+    surfGain.connect(bgmGain);
+    oceanNoiseNode.start();
   }
 
-  function setBgmMode(mode) {
-    if (state.mode === mode && bgmTimer) return;
-    state.mode = mode;
+  function stopOceanAmbience() {
+    if (oceanNoiseNode) {
+      try {
+        oceanNoiseNode.stop();
+        oceanNoiseNode.disconnect();
+      } catch (e) {}
+      oceanNoiseNode = null;
+      oceanFilter = null;
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     兩套情境背景音樂切換（'explore' 海域探索 / 'quiz' 闖關答題 / 'off' 關閉）
+     -------------------------------------------------------------------------- */
+  const EXPLORE_MELODY = [
+    523.25, 0, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33,
+    523.25, 0, 587.33, 659.25, 783.99, 0, 659.25, 0,
+    880.0, 783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 783.99,
+    659.25, 587.33, 523.25, 0, 392.0, 523.25, 0, 0
+  ];
+  const EXPLORE_BASS = [261.63, 196.0, 220.0, 196.0];
+
+  const QUIZ_MELODY = [
+    523.25, 659.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25,
+    587.33, 698.46, 659.25, 587.33, 523.25, 587.33, 659.25, 0,
+    659.25, 783.99, 880.0, 783.99, 659.25, 783.99, 587.33, 659.25,
+    523.25, 587.33, 659.25, 587.33, 523.25, 0, 523.25, 0
+  ];
+
+  function setBGM(mode) {
+    if (mode === currentBGM && bgmTimer) return;
+    currentBGM = mode;
+
+    if (bgmTimer) {
+      clearInterval(bgmTimer);
+      bgmTimer = null;
+    }
+
+    if (mode === 'off') {
+      stopOceanAmbience();
+      return;
+    }
+
+    const ac = ensureContext();
+    if (!ac) return;
     stepIndex = 0;
-    startBgmLoop();
+
+    if (mode === 'explore') {
+      startOceanAmbience();
+      bgmTimer = setInterval(() => {
+        if (currentBGM !== 'explore') return;
+        const idx = stepIndex % EXPLORE_MELODY.length;
+        const note = EXPLORE_MELODY[idx];
+
+        // 海浪濾波器呼吸起伏
+        if (oceanFilter && ac) {
+          const waveFreq = 260 + Math.sin(stepIndex * 0.25) * 120;
+          oceanFilter.frequency.setTargetAtTime(waveFreq, ac.currentTime, 0.2);
+        }
+
+        // 每 8 拍彈奏溫暖低音根音
+        if (idx % 8 === 0) {
+          const bassNote = EXPLORE_BASS[(idx / 8) % EXPLORE_BASS.length];
+          playTone(bassNote, 1.3, { type: 'sine', gain: 0.14, target: bgmGain });
+        }
+
+        // 木琴五聲音階旋律
+        if (note > 0) {
+          playTone(note, 0.42, { type: 'sine', gain: 0.16, target: bgmGain });
+          playTone(note * 2, 0.18, { type: 'triangle', gain: 0.04, target: bgmGain });
+        }
+        stepIndex++;
+      }, 360);
+    } else if (mode === 'quiz') {
+      stopOceanAmbience();
+      bgmTimer = setInterval(() => {
+        if (currentBGM !== 'quiz') return;
+        const idx = stepIndex % QUIZ_MELODY.length;
+        const note = QUIZ_MELODY[idx];
+
+        // 輕快節奏律動低音
+        if (idx % 4 === 0) {
+          playTone(261.63, 0.22, { type: 'triangle', gain: 0.11, target: bgmGain });
+        } else if (idx % 4 === 2) {
+          playTone(392.0, 0.18, { type: 'triangle', gain: 0.08, target: bgmGain });
+        }
+
+        if (note > 0) {
+          playTone(note, 0.26, { type: 'triangle', gain: 0.14, target: bgmGain });
+        }
+        stepIndex++;
+      }, 270);
+    }
   }
 
-  function unlock() {
-    ensureContext();
-    if (!bgmTimer) startBgmLoop();
-  }
+  /* --------------------------------------------------------------------------
+     8 種專屬情境聲效（SFX）
+     -------------------------------------------------------------------------- */
+  function playSFX(type) {
+    const ac = ensureContext();
+    if (!ac) return;
 
-  function toggleBgm() {
-    state.bgmOn = !state.bgmOn;
-    unlock();
-    return state.bgmOn;
-  }
+    switch (type) {
+      case 'click':
+        // 1. 清脆木質按鍵回饋
+        playTone(620, 0.075, { type: 'sine', gain: 0.26 });
+        playTone(930, 0.055, { type: 'triangle', gain: 0.12, delay: 0.015 });
+        break;
 
-  function toggleSfx() {
-    state.sfxOn = !state.sfxOn;
-    if (state.sfxOn) playButton();
-    return state.sfxOn;
-  }
+      case 'sail':
+        // 2. 選擇島嶼啟航（海浪水花＋風帆呼嘯＋小船汽笛）
+        playNoiseBurst(0.45, { filterType: 'bandpass', freq: 420, endFreq: 1200, gain: 0.22 });
+        playTone(261.63, 0.35, { type: 'triangle', gain: 0.2, delay: 0.08 });
+        playTone(392.0, 0.42, { type: 'triangle', gain: 0.22, delay: 0.14 });
+        break;
 
-  /* ========================================================================
-     8 種專屬情境互動聲效（SFX）
-     ======================================================================== */
-  // 1. 通用立體按鍵回饋（清脆木質點擊）
-  function playButton() {
-    if (!state.sfxOn) return;
-    playNote(580, { type: 'triangle', duration: 0.07, gain: 0.13, slideTo: 760 });
-  }
+      case 'scroll':
+        // 3. 開啟冒險錦囊／卷軸（羊皮紙沙沙聲＋豎琴滑音）
+        playNoiseBurst(0.22, { filterType: 'highpass', freq: 1800, gain: 0.14 });
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          playTone(f, 0.24, { type: 'sine', gain: 0.14, delay: i * 0.045 });
+        });
+        break;
 
-  // 2. 選擇島嶼啟航（海浪水花＋風帆呼嘯＋船鐘叮聲）
-  function playSail() {
-    if (!state.sfxOn) return;
-    playFilteredNoise({ duration: 0.55, filterType: 'bandpass', freqStart: 320, freqEnd: 920, gain: 0.09 });
-    playNote(880, { type: 'sine', duration: 0.35, gain: 0.09, delay: 0.08 });
-    playNote(1318.5, { type: 'sine', duration: 0.45, gain: 0.07, delay: 0.16 });
-  }
+      case 'hint':
+        // 4. 查看三段提示（魔法風鈴叮噹聲）
+        [1318.5, 1567.98, 1975.53, 2349.32].forEach((f, i) => {
+          playTone(f, 0.35, { type: 'sine', gain: 0.16, delay: i * 0.065 });
+        });
+        break;
 
-  // 3. 開啟冒險錦囊（羊皮紙展開＋豎琴滑音）
-  function playScrollOpen() {
-    if (!state.sfxOn) return;
-    playFilteredNoise({ duration: 0.28, filterType: 'highpass', freqStart: 1200, freqEnd: 2400, gain: 0.06 });
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-      playNote(f, { type: 'sine', duration: 0.22, gain: 0.08, delay: i * 0.05 });
-    });
-  }
+      case 'correct':
+        // 5. 答對題目（明亮三音階上行＋星星閃爍）
+        playTone(523.25, 0.18, { type: 'triangle', gain: 0.28, delay: 0 });
+        playTone(659.25, 0.18, { type: 'triangle', gain: 0.28, delay: 0.09 });
+        playTone(783.99, 0.22, { type: 'triangle', gain: 0.3, delay: 0.18 });
+        playTone(1046.5, 0.48, { type: 'sine', gain: 0.34, delay: 0.27 });
+        playTone(2093.0, 0.32, { type: 'sine', gain: 0.12, delay: 0.32 });
+        break;
 
-  // 4. 查看三段漸進提示（魔法風鈴叮噹，隨階段升高音調）
-  function playHint(stage = 1) {
-    if (!state.sfxOn) return;
-    const base = 660 + stage * 110;
-    playNote(base, { type: 'sine', duration: 0.18, gain: 0.11 });
-    playNote(base * 1.25, { type: 'sine', duration: 0.28, gain: 0.09, delay: 0.08 });
-  }
+      case 'wrong':
+        // 6. 答錯題目（柔和低音彈簧提示，鼓勵不刺耳）
+        playTone(329.63, 0.22, { type: 'sine', gain: 0.25, slideTo: 293.66, delay: 0 });
+        playTone(261.63, 0.32, { type: 'sine', gain: 0.25, slideTo: 220.0, delay: 0.18 });
+        break;
 
-  // 5. 答對題目（明亮三音階上行＋星星閃爍）
-  function playCorrect(streak = 1) {
-    if (!state.sfxOn) return;
-    const boost = Math.min(streak - 1, 5) * 25;
-    playNote(523.25 + boost, { type: 'triangle', duration: 0.13, gain: 0.14, delay: 0 });
-    playNote(659.25 + boost, { type: 'triangle', duration: 0.13, gain: 0.14, delay: 0.08 });
-    playNote(783.99 + boost, { type: 'sine', duration: 0.26, gain: 0.15, delay: 0.16 });
-    playNote(1046.5 + boost, { type: 'sine', duration: 0.3, gain: 0.1, delay: 0.24 });
-  }
+      case 'fanfare':
+        // 7. 關卡過關解鎖（四聲部勝利號角＋煙花星光）
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        const times = [0, 0.13, 0.26, 0.42];
+        const durs = [0.22, 0.22, 0.22, 0.75];
+        notes.forEach((n, i) => {
+          playTone(n, durs[i], { type: 'triangle', gain: 0.32, delay: times[i] });
+          playTone(n * 0.5, durs[i], { type: 'sine', gain: 0.22, delay: times[i] });
+        });
+        playNoiseBurst(0.55, { filterType: 'highpass', freq: 2400, gain: 0.14, delay: 0.45 });
+        break;
 
-  // 6. 答錯題目（柔和低音彈簧提示，鼓勵小朋友不刺耳）
-  function playWrong() {
-    if (!state.sfxOn) return;
-    playNote(293.66, { type: 'triangle', duration: 0.18, gain: 0.13, slideTo: 246.94, delay: 0 });
-    playNote(246.94, { type: 'triangle', duration: 0.25, gain: 0.12, slideTo: 196.00, delay: 0.15 });
-  }
+      case 'chest':
+        // 8. 開啟神秘寶箱（寶箱開啟聲＋金幣灑落連響）
+        playTone(196.0, 0.25, { type: 'sawtooth', gain: 0.15, slideTo: 293.66, delay: 0 });
+        [783.99, 987.77, 1174.66, 1567.98, 1975.53, 2349.32].forEach((f, i) => {
+          playTone(f, 0.32, { type: 'sine', gain: 0.2, delay: 0.16 + i * 0.07 });
+        });
+        break;
 
-  // 7. 關卡過關點亮小島（四聲部勝利號角＋煙花綻放）
-  function playVictory() {
-    if (!state.sfxOn) return;
-    const fanfare = [
-      { f: 523.25, d: 0.14, t: 0 },
-      { f: 659.25, d: 0.14, t: 0.12 },
-      { f: 783.99, d: 0.14, t: 0.24 },
-      { f: 1046.5, d: 0.45, t: 0.36 },
-      { f: 783.99, d: 0.15, t: 0.56 },
-      { f: 1046.5, d: 0.55, t: 0.72 }
-    ];
-    fanfare.forEach(n => playNote(n.f, { type: 'triangle', duration: n.d, gain: 0.15, delay: n.t }));
-    playFilteredNoise({ duration: 0.6, filterType: 'bandpass', freqStart: 900, freqEnd: 2800, gain: 0.07, delay: 0.38 });
-  }
-
-  // 8. 開啟神秘寶箱（寶箱蓋開啟＋金幣灑落連響）
-  function playChestOpen() {
-    if (!state.sfxOn) return;
-    playNote(220, { type: 'sawtooth', duration: 0.22, gain: 0.07, slideTo: 360 });
-    [987.77, 1318.51, 1567.98, 1975.53, 2637.02].forEach((f, i) => {
-      playNote(f, { type: 'sine', duration: 0.22, gain: 0.11, delay: 0.18 + i * 0.07 });
-    });
+      default:
+        playTone(587.33, 0.08, { type: 'sine', gain: 0.2 });
+    }
   }
 
   return {
-    state,
-    unlock,
-    setBgmMode,
-    toggleBgm,
-    toggleSfx,
-    playButton,
-    playSail,
-    playScrollOpen,
-    playHint,
-    playCorrect,
-    playWrong,
-    playVictory,
-    playChestOpen
+    setBGM,
+    playSFX
   };
 })();
